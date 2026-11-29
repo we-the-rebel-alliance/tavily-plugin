@@ -5,7 +5,7 @@ it creates no OpenCode automation. Its `status` and `probe` reads are on demand,
 person or an agent calls one.
 
 An **OpenCode automation** may call a Tavily tool in its code action, exactly as a person would. Every run spends
-Tavily credits at the prices in the [README](../README.md#cost), and the plugin sets no spending limit. Before you
+Tavily credits at the prices in [Security](security.md#spending), and the plugin sets no spending limit. Before you
 schedule one, decide how often it may run and which alias it uses, and write the cost into the automation's own text so
 the person who owns it sees what each run spends.
 

@@ -26,9 +26,19 @@ npm run check
 | `plugin-kit check` | conformance T0 and T1 on 2.4.1, the doc file set, the forbidden patterns and no bundled kit |
 | `plugin-kit docs --check` | every generated doc section matches the manifest |
 
-CI runs the same steps in one job named `ci`, after a freshness gate: it rebuilds `dist/` and fails when
-`git diff --exit-code dist/` finds the committed bundle stale. One full check at a time on a shared machine:
+CI runs the gate in a job named `check`, builds the docs site in a job named `docs`, and the required check `ci`
+passes only when both did. One full check at a time on a shared machine:
 `flock /tmp/opencode/p4b-check.lock -c 'npm run check'`.
+
+The docs site builds with the pinned tools too:
+
+```sh
+python3 -m venv .cache/docs-venv
+.cache/docs-venv/bin/pip install -r docs/requirements.txt
+.cache/docs-venv/bin/mkdocs build --strict
+```
+
+`--strict` fails on a warning: a page the `nav` does not name, or a link that resolves nowhere.
 
 ## The contract pin
 
@@ -59,9 +69,8 @@ recorded one.
 
 Releases are tags, not npm packages. A release is prepared in one pull request,
 `chore(release): prepare vX.Y.Z`: the version in `package.json` and `package-lock.json`, the `CHANGELOG.md` section, and
-`npx plugin-kit docs` if the manifest changed. The maintainer pushes the tag; the release workflow checks the tag,
-builds, and creates the GitHub release with the packed tarball, the conformance report and `SHA256SUMS`.
-
-The repository still carries `v0.0.0`–`v0.0.7`, tags from the package's life before the transfer. They are the previous
-package and do not contain this build; the maintainer deletes the old `v0.0.0` and cuts this line's `v0.0.0` after the
-merge.
+`npx plugin-kit docs` if the manifest changed. Once it is merged and CI passed, the lead runs
+`npx plugin-kit release <version>` on `master`, which checks the version and the changelog section and cuts the tag
+locally, and the owner pushes it. The release workflow checks that the tag names the package's version, runs the gate,
+and creates the GitHub release with the packed tarball, the conformance report and `SHA256SUMS`. A host installs
+`github:we-the-rebel-alliance/tavily-plugin#v<version>`.

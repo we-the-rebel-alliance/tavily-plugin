@@ -1,6 +1,7 @@
 # Configuration
 
-The options and their defaults, generated from `capabilities.options`.
+Every option is set in the plugin's entry in `opencode.json`. The table below is generated from
+`capabilities.options`.
 
 <!-- generated:configuration -->
 | Option | Type | Default | Description |
@@ -21,14 +22,21 @@ OpenCode's MCP sign-in.
 
 ```json
 {
-  "access": "ask-changes",
-  "accounts": {
-    "work": {},
-    "personal": {}
-  },
-  "websearch": true,
-  "executionTimeoutMs": 900000,
-  "allowUntestedHost": false
+  "plugins": [
+    {
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0",
+      "options": {
+        "access": "ask-changes",
+        "accounts": {
+          "work": {},
+          "personal": {}
+        },
+        "websearch": true,
+        "executionTimeoutMs": 900000,
+        "allowUntestedHost": false
+      }
+    }
+  ]
 }
 ```
 

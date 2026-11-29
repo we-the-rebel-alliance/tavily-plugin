@@ -31,6 +31,7 @@ no spending limit.
 | `npm run bundle` | rebuilds `dist/index.js`; commit the result |
 | `npm run docs` | regenerates the generated doc sections from the manifest |
 | `npm run fixtures` | rebuilds the synthetic two-alias conformance fixture |
+| `python3 -m venv .cache/docs-venv && .cache/docs-venv/bin/pip install -r docs/requirements.txt && .cache/docs-venv/bin/mkdocs build --strict` | builds the docs site as CI does |
 | `npx plugin-kit record --check` | checks the fixture needs no redaction |
 | `npx plugin-kit release <version>` | cuts a release; CI publishes it |
 
@@ -50,7 +51,8 @@ src/skills.ts             reads skills/<name>/SKILL.md with the template's YAML 
 src/manifest.ts           reads package.json capabilities and checks it with the contract
 test/                     unit tests, the fixture replay, and test/pack for the tarball
 skills/                   the tavily and tavily-research skills
-docs/                     capabilities, configuration, accounts, automations, architecture, security
+docs/                     the MkDocs site: getting-started, guides, reference and development
+mkdocs.yml                the site's name, theme, plugins and nav
 fixtures/conformance.json the synthetic two-alias recording the kit replays
 scripts/build.mjs         builds dist/index.js with esbuild
 scripts/record-fixture.mjs rebuilds the synthetic recording
@@ -112,6 +114,7 @@ reviews its class.
 - `test/probe.test.ts` and `test/status.test.ts` drive the real handlers.
 - `test/websearch.test.ts` proves the web search default.
 - `test/unit/skills.test.ts` proves the YAML loader (block scalars, invalid YAML, markers, shape) and registration.
+- `test/unit/repository.test.ts` proves the README's sections and links, the docs site and its nav, the docs job and no legacy word.
 - `test/bundle.test.ts` proves the committed bundle carries the `.skill.transform` literal.
 - `test/host/skills.test.ts` and `test/host/surfaces.test.ts` prove the skills, both server shapes and `status`/`probe` on the real 2.4.1 host.
 - `test/fixture.test.ts` replays `fixtures/conformance.json` through the handlers.
@@ -120,7 +123,8 @@ reviews its class.
 ## Docs
 
 Generated sections sit between `<!-- generated:<section> -->` and `<!-- /generated:<section> -->` markers; edit the
-manifest, not the section. Hand-written text is plain English: short sentences, one term per concept.
+manifest, not the section. Hand-written text is plain English: short sentences, one term per concept. `mkdocs.yml`
+names every page, and `mkdocs build --strict` fails on a page it does not name or a link that resolves nowhere.
 
 ## Forbidden
 
