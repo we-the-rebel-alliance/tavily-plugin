@@ -1,115 +1,101 @@
 # Tavily
 
+[![ci](https://github.com/we-the-rebel-alliance/tavily-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/we-the-rebel-alliance/tavily-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/tavily-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/tavily-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/tavily-plugin/releases/latest)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+
 Tavily's hosted MCP server gives OpenCode five web tools: search, page extraction, site maps, site crawls and cited
-research. This plugin is the connector around it, on
-[plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0. It adds one named account per alias, the
-`status` and `probe` reads, the permission rules and this documentation. Tavily's server owns the tools and the sign-in;
-the plugin adds no tools of its own, reads no web content and stores no credential.
+research, and this plugin connects them on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract),
+with one Tavily account per alias, the `status` and `probe` reads and the access rules. It is for a person who asks an
+agent about the live web, and for the teams whose agents search, read and research with a Tavily plan. Every tool call
+spends Tavily credits, and the plugin sets no spending limit.
 
-**Every tool call spends Tavily credits**, and the plugin sets no spending limit.
+## What it does
 
-## Install
+- **Searches the web, or one site.** `tavily_search` answers a query with ranked results and excerpts, and can keep to
+  named domains.
+- **Reads pages.** `tavily_extract` returns a page's content, including script-heavy pages and PDFs, for one URL or
+  several, and can keep the passages that match a query.
+- **Maps a site.** `tavily_map` lists a site's URLs without reading them, narrowed by path or instructions.
+- **Crawls a site.** `tavily_crawl` reads a site's pages, with a limit on how many.
+- **Writes a cited report.** `tavily_research` searches many sources and answers with citations, in minutes.
+- **Keeps several accounts apart.** Each alias is its own MCP server and sign-in, and `status` reports every alias's
+  state beside one next step.
 
-The maintainer cuts this line's `v0.0.0` after the pull request merges, and deletes the old pre-transfer `v0.0.0`–`v0.0.7`
-tags first. Then:
+## Highlights
+
+- **Tavily's tools, passed through.** The five tools keep Tavily's own names, schemas and updates; the plugin classifies
+  them for access and neither wraps nor proxies them.
+- **One alias, one server.** Each account is its own MCP server, `tavily` or `tavily-<alias>`, with its own OAuth and
+  its own tool rules.
+- **A billed call asks first.** Every Tavily tool is a `write` with `effect: "ask"`, so a call asks even at
+  `access: "all"`, and `read-only` turns it off.
+- **Three access levels.** `all`, `ask-changes` and `read-only`, generated into every agent as OpenCode permission
+  rules.
+- **No credential in the plugin.** OpenCode holds the OAuth per server; the plugin stores no token and offers no API
+  key.
+- **Untrusted by default.** Web content is data: the plugin never puts a tool result in `status`, and the skills repeat
+  the rule for the model-facing path.
+- **A tested host range.** `>=2.4.1 <2.5.0`, checked before anything registers, with `HOST_UNTESTED` outside it.
+- **One web search default.** `websearch` selects OpenCode's built-in Tavily provider when nothing earlier chose one.
+
+## 30-second start
+
+OpenCode `>=2.4.1 <2.5.0`, and a Tavily account.
 
 ```sh
 opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0
+opencode
 ```
 
-## Sign in
+Run `/connect`, choose `tavily` and sign in. Ask the agent for `tools.tavily.status`: it names every alias, its state
+and one next step. [Installation](docs/getting-started/installation.md) has each step, and
+[Quick start](docs/getting-started/quickstart.md) runs the first search.
 
-The mechanism is `mcp`: OpenCode runs one Tavily MCP server per account alias, and keeps each server's OAuth
-separately.
+## Documentation
 
-| Alias | MCP server |
+The site is at **https://we-the-rebel-alliance.github.io/tavily-plugin/**.
+
+| Section | Pages |
 |---|---|
-| `default` | `tavily` |
-| any other, such as `work` | `tavily-work` |
+| Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md) |
+| Guides | [Troubleshooting](docs/guides/troubleshooting.md) |
+| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Security](docs/security.md) |
+| Development | [Architecture](docs/development/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
-Sign in to each server once through OpenCode's MCP sign-in; `/connect` lists the server names. OpenCode obtains and
-keeps Tavily's OAuth token. The plugin never sees it.
+The two skills are [tavily](skills/tavily/SKILL.md) and [tavily-research](skills/tavily-research/SKILL.md).
 
-One account needs no options at all. Several are a map of alias to an empty profile:
+## Development
 
-```json
-{
-  "accounts": {
-    "work": {},
-    "personal": {}
-  }
-}
+Node 24, and Python 3 for the docs site.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+
+python3 -m venv .cache/docs-venv
+.cache/docs-venv/bin/pip install -r docs/requirements.txt
+.cache/docs-venv/bin/mkdocs build --strict
 ```
 
-Only the plugin's own `probe` takes `account`: pass `account: "work"` or `account: "personal"` to read that alias's
-OpenCode connection. With two aliases and none, `probe` is refused with `ACCOUNT_REQUIRED`, whose next step lists the
-aliases; an alias the plugin does not serve is `ACCOUNT_UNKNOWN`. Tavily's own tools do not take an account: the alias is
-the MCP server, and the tool name says which one (`tavily-work_tavily_search`, or `tools["tavily-work"].tavily_search` in
-Code Mode).
+`npm run check` runs the gate: lint, typecheck, the committed bundle, the tests, the pack test, `plugin-kit check` and
+`plugin-kit docs --check`. CI also rebuilds `dist/` and fails when the committed bundle is stale. `.cache` sits outside
+the tree `plugin-kit check` scans, and Git ignores it. `NOTICE` lists every package the bundle inlines, with its
+licence. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, the conventions and the pull request rules, and
+[AGENTS.md](AGENTS.md) is the working guide.
 
-## Access
+## Release
 
-`access` is `all` (the default), `ask-changes` or `read-only`.
+A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the `CHANGELOG.md`
+section. Once it is merged and CI passed, the owner pushes the tag. The Release workflow checks that the tag names the
+package's version, runs the gate, and publishes a GitHub release with the packed tarball, the conformance report and
+`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/tavily-plugin#v<version>`; the steps are in
+[Release](docs/development/release.md).
 
-| Level | `status` and `probe` | the five Tavily tools |
-|---|---|---|
-| `all` | run | ask first |
-| `ask-changes` | run | ask first |
-| `read-only` | run | off |
+## Licence
 
-The five tools are classified `write` for access, not because they change anything at Tavily but because each call
-spends credits: a free-looking read that bills the person is not a read. They also carry `effect: "ask"`, so a call
-asks first even at `all`; `ask-changes` is the same ask, and `read-only` turns all five off. A Tavily tool added later is
-covered by `mcp:*`, which also asks, until a release reviews it.
-
-## Options
-
-| Option | Default | Meaning |
-|---|---|---|
-| `access` | `all` | `all`, `ask-changes` or `read-only`: the ceiling for every method; billed Tavily methods ask even at `all`. |
-| `accounts` | one `default` | One empty profile per alias; the alias is the whole setting. |
-| `allowUntestedHost` | `false` | Start outside `>=2.4.1 <2.5.0`. Leave it off. |
-| `websearch` | `true` | Select OpenCode's built-in Tavily web search provider when nothing earlier chose one. |
-| `executionTimeoutMs` | `900000` | The MCP server's `timeout.execution`: 1 minute to 1 hour. |
-
-[Configuration](docs/configuration.md) has the schema, the defaults and examples.
-
-## Troubleshooting
-
-- **`status` says `needs_sign_in` for an alias.** Sign in to that alias's MCP server (`tavily`, or `tavily-<alias>`) through
-  OpenCode's MCP sign-in, then read `status` again. Each alias has its own OAuth session.
-- **`status` says `error` for an alias.** Read its `reason`: `the server is disabled` or `OpenCode lists no such server`
-  means the server did not load; restart OpenCode, and check that the plugin is installed and enabled. A `failed` server
-  reports the host's reason, redacted; if it keeps failing, sign in again.
-- **`status.nextStep` names a problem.** Quote it whole; it is the one fix. A registration problem means the MCP server
-  could not be added; an unreadable server list means OpenCode could not answer, so nothing is known.
-- **The Tavily tools are absent.** Check that OpenCode is 2.4.1 or another 2.4.x, the plugin is installed, and the
-  alias's server is signed in. The tools are `tavily_tavily_search` for `default` and `tavily-<alias>_tavily_search` for
-  another alias, or `tools.tavily.tavily_search` in Code Mode (`tools["tavily-work"].tavily_search` for `work`).
-- **A call is refused.** `ACCOUNT_REQUIRED` or `ACCOUNT_UNKNOWN` comes from `probe` only: pass `account`, or use an alias
-  that exists. A Tavily tool has no `account` field; its alias is the server in its name. `PERMISSION_DENIED` means the
-  access level or a rule refuses it (under `read-only` every Tavily tool is off); `INPUT_INVALID` means the tool's own
-  schema was not met; `UNAVAILABLE` means the host could not answer — read `status`.
-
-## Cost
-
-| Tool | Cost per call |
-|---|---|
-| Search | 1 credit (basic, fast, ultra-fast), 2 (advanced) |
-| Extract | 1 per 5 pages read (basic), 2 per 5 (advanced); failed pages are free |
-| Map | 1 per 10 pages found, 2 per 10 with instructions |
-| Crawl | map's cost plus extract's for each page read |
-| Research | 4-110 credits (mini), 15-250 (pro) per task |
-
-`status` and `probe` cost nothing. Every Tavily tool call asks first, even at `access: "all"`; the ask is a permission,
-not a spending confirmation. The plugin sets no spending limit; Tavily's plan does. `executionTimeoutMs` bounds how long
-one call may run (15 minutes by default), not what it costs.
-
-## Tavily's server instructions
-
-Tavily's hosted server may send its own instructions to the model, and this build does not record them: an
-unauthenticated `initialize` answers `401 Unauthorized`, and no signed-in account was available when this plugin was
-written. The plugin neither repeats nor counters text it has not read.
+MIT. See [LICENSE](LICENSE).
 
 ## Capabilities
 
@@ -168,14 +154,3 @@ None.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
-
-## Docs
-
-- [Capabilities](docs/capabilities.md)
-- [Configuration](docs/configuration.md)
-- [Accounts](docs/accounts.md)
-- [Automations](docs/automations.md)
-- [Architecture](docs/architecture.md)
-- [Security](docs/security.md)
-- [Plugin contract](https://github.com/we-the-rebel-alliance/plugin-contract)
-- [Third-party notices](NOTICE)

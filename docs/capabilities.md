@@ -57,5 +57,5 @@ None.
 - **Tavily's hosted-server instructions are not recorded.** An unauthenticated `initialize` answers `401
   Unauthorized`, and no signed-in account was available when this plugin was written. The plugin neither repeats nor
   counters text it has not read.
-- **Every tool call spends Tavily credits.** The per-tool prices are in the [README](../README.md#cost) and in the
+- **Every tool call spends Tavily credits.** The per-tool prices are in [Security](security.md#spending) and in the
   `tavily` skill; the plugin sets no spending limit.

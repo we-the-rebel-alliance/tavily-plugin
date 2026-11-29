@@ -31,10 +31,21 @@ unauthenticated `initialize` answers `401`), so the plugin neither repeats nor c
 
 ## Spending
 
-Every Tavily tool call spends credits from the signed-in alias, at the prices in the [README](../README.md#cost), and
-asks first even at `access: "all"`; `ask-changes` is the same ask, and `read-only` turns all five off. The ask is a
-permission, not a spending confirmation: the plugin sets no spending limit and cannot see the balance. An OpenCode
-automation that calls a tool spends credits on every run. `executionTimeoutMs` bounds the time, not the cost.
+Every Tavily tool call spends credits from the signed-in alias and asks first even at `access: "all"`; `ask-changes` is
+the same ask, and `read-only` turns all five off. The ask is a permission, not a spending confirmation: the plugin sets
+no spending limit and cannot see the balance. An OpenCode automation that calls a tool spends credits on every run.
+`executionTimeoutMs` bounds the time, not the cost.
+
+| Tool | Cost per call |
+|---|---|
+| Search | 1 credit (basic, fast, ultra-fast), 2 (advanced) |
+| Extract | 1 per 5 pages read (basic), 2 per 5 (advanced); failed pages are free |
+| Map | 1 per 10 pages found, 2 per 10 with instructions |
+| Crawl | map's cost plus extract's for each page read |
+| Research | 4-110 credits (mini), 15-250 (pro) per task |
+
+`status` and `probe` cost nothing. `include_usage: true` on Extract, Map and Crawl reports the credits a call used.
+Tavily's own tool documentation is the contract for what each field does; this table is what each call is billed at.
 
 ## Access and confirmation
 
