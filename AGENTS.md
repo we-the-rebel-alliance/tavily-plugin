@@ -114,7 +114,8 @@ reviews its class.
 - `test/probe.test.ts` and `test/status.test.ts` drive the real handlers.
 - `test/websearch.test.ts` proves the web search default.
 - `test/unit/skills.test.ts` proves the YAML loader (block scalars, invalid YAML, markers, shape) and registration.
-- `test/unit/repository.test.ts` proves the README's sections and links, the docs site and its nav, the docs job and no legacy word.
+- `test/unit/repository.test.ts` proves the README's sections, links and contract, the contract's docs page, the docs
+  site and its nav, the docs job and no legacy word.
 - `test/bundle.test.ts` proves the committed bundle carries the `.skill.transform` literal.
 - `test/host/skills.test.ts` and `test/host/surfaces.test.ts` prove the skills, both server shapes and `status`/`probe` on the real 2.4.1 host.
 - `test/fixture.test.ts` replays `fixtures/conformance.json` through the handlers.

@@ -20,7 +20,7 @@ conformance fixture is synthetic.
 | `test/probe.test.ts`, `test/status.test.ts` | the real handlers |
 | `test/websearch.test.ts` | the web search default |
 | `test/unit/skills.test.ts` | the YAML loader and skill registration |
-| `test/unit/repository.test.ts` | the README's sections and links, the docs site, the docs job, and no legacy word |
+| `test/unit/repository.test.ts` | the README's sections and links, the contract's five lines in the README and the docs page, the docs site, the docs job, and no legacy word |
 | `test/bundle.test.ts` | the committed bundle carries the `.skill.transform` literal |
 | `test/host/skills.test.ts`, `test/host/surfaces.test.ts` | the skills, both server shapes and `status`/`probe` on the real 2.4.1 host |
 | `test/fixture.test.ts` | the conformance fixture replays through the handlers |

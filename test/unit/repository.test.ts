@@ -8,7 +8,19 @@ import { parse } from "yaml"
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 
 /** The repository style's README sections, in the order it gives them. */
-const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const SECTIONS = [
+  "What it does",
+  "Contract",
+  "Highlights",
+  "30-second start",
+  "Documentation",
+  "Development",
+  "Release",
+  "Licence",
+]
+
+/** The contract's five labelled lines, in the standard's order. */
+const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
 /** The standard's legacy words, as the checker matches them in prose. */
 const LEGACY: ReadonlyArray<readonly [RegExp, string]> = [
@@ -58,6 +70,23 @@ function navPages(entries: unknown, into: string[] = []): string[] {
   return into
 }
 
+/**
+ * A file's `## Contract` lines: each label, its text and where it sits. Fences and comments go, but code spans stay,
+ * because a contract line may name only an identifier in code formatting.
+ */
+function contract(text: string): Array<{ label: string; text: string; at: number }> {
+  const body = text.replace(/```[\s\S]*?```/g, "").replace(/<!--[\s\S]*?-->/g, "")
+  const heading = /^#{1,6}\s+Contract\s*$/m.exec(body)
+  if (heading === null) return []
+  const rest = body.slice((heading.index ?? 0) + heading[0].length)
+  const end = rest.search(/^#{1,6}\s/m)
+  const section = end === -1 ? rest : rest.slice(0, end)
+  return CONTRACT.map((label) => {
+    const line = new RegExp(`^[ \\t]*[-*][ \\t]+\\*\\*${label}:\\*\\*(.*)$`, "m").exec(section)
+    return { label, text: (line?.[1] ?? "").trim(), at: line?.index ?? -1 }
+  })
+}
+
 const workflow = (path: string): Workflow => parse(read(path), { logLevel: "error" }) as Workflow
 
 test("the README has the repository style's sections, in its order", () => {
@@ -74,6 +103,24 @@ test("the README has the repository style's sections, in its order", () => {
         `README.md puts ## ${SECTIONS[index]} before ## ${SECTIONS[index - 1]}`,
       )
   })
+})
+
+test("the README and the docs page state the contract, its five lines in order", () => {
+  const files = ["README.md", "docs/reference/contract.md"]
+  for (const file of files) {
+    const lines = contract(read(file))
+    assert.deepEqual(
+      lines.map((line) => line.label),
+      CONTRACT,
+      `${file} does not carry the contract's five lines`,
+    )
+    lines.forEach((line, index) => {
+      assert.notEqual(line.text, "", `${file}'s ${line.label} line says nothing`)
+      if (index > 0) assert.ok(line.at > (lines[index - 1]?.at ?? -1), `${file} puts ${line.label} out of order`)
+    })
+  }
+  assert.ok(existsSync(join(root, "docs/reference/contract.md")), "docs/reference/contract.md does not exist")
+  assert.match(read("mkdocs.yml"), /^\s+- Contract: reference\/contract\.md$/m, "mkdocs.yml does not name the contract")
 })
 
 test("every local link in the README resolves", () => {
