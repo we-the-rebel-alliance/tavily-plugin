@@ -23,6 +23,24 @@ spends Tavily credits, and the plugin sets no spending limit.
 - **Keeps several accounts apart.** Each alias is its own MCP server and sign-in, and `status` reports every alias's
   state beside one next step.
 
+## Contract
+
+- **For:** a person who asks an OpenCode agent about the live web, and the teams whose agents search, read pages, map
+  and crawl sites, and write cited research with a Tavily plan. Tavily's hosted MCP server owns the five tools and the
+  sign-in; the plugin adds one server per account alias, the `status` and `probe` reads and the access rules.
+- **Not for:** the contract between a plugin and its host, which `plugin-contract` holds; Tavily's account console,
+  plans and billing, which Tavily itself holds; or a Tavily client library, CLI or MCP server for other software to
+  import or call, which no repository here holds. This repository is Tavily's tools for an OpenCode session alone.
+- **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
+  version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm. The
+  docs site is published separately to GitHub Pages from `master`.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0, pinned in `package-lock.json` at commit
+  `6611e646e4fa7972b955cb3ffe309c8585a2772c`; OpenCode's `@opencode/plugin` 2.4.1 host API, accepted from 2.4.1 to
+  below 2.5.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
+  pin.
+- **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
+  release, and a person's OpenCode. `deploy` does not run it.
+
 ## Highlights
 
 - **Tavily's tools, passed through.** The five tools keep Tavily's own names, schemas and updates; the plugin classifies
@@ -61,7 +79,7 @@ The site is at **https://we-the-rebel-alliance.github.io/tavily-plugin/**.
 |---|---|
 | Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md) |
 | Guides | [Troubleshooting](docs/guides/troubleshooting.md) |
-| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Security](docs/security.md) |
+| Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Security](docs/security.md) |
 | Development | [Architecture](docs/development/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
 The two skills are [tavily](skills/tavily/SKILL.md) and [tavily-research](skills/tavily-research/SKILL.md).
