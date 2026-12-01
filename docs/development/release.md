@@ -26,7 +26,8 @@ nothing. The owner pushes the tag; an agent never pushes one.
 
 1. It checks that the tag names `package.json`'s version.
 2. It runs `npm run check`.
-3. It packs the tarball, writes the conformance report and `SHA256SUMS`.
+3. It packs the tarball, writes the conformance report and `SHA256SUMS`, and checks the files against the sums. Each sum
+   names its file by bare name, so `sha256sum -c SHA256SUMS` also passes in the folder a person downloads.
 4. It creates the GitHub Release with generated notes and those files.
 
 `NOTICE` carries the licence of every package the bundle inlines, and a test checks it against the bundle's metafile. The
