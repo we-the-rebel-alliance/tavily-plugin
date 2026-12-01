@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/tavily-plugin",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Tavily web search, page reading, site maps, crawls and cited research for OpenCode agents, with one Tavily account per alias.",
   "keywords": [
     "opencode",
