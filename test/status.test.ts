@@ -15,7 +15,7 @@ test("status names the plugin, the host and both accounts, and costs nothing", a
   assert.deepEqual(Object.keys(answer).sort(), [...STATUS_KEYS].sort())
   assert.equal(answer.cost, undefined)
   assert.equal(answer.name, "tavily")
-  assert.equal(answer.version, "0.0.0")
+  assert.equal(answer.version, "0.0.1")
   assert.deepEqual(answer.host, { version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] })
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
