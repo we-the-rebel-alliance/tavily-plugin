@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.2 (2026-12-01)
+
+- plugin-contract `v0.1.1`: `status` and the `probe` refusals write their events in the contract's one envelope, so
+  an account that changes its sign-in state writes one event and a repeated state writes none.
+- `SHA256SUMS` names each file by its bare name, so `sha256sum -c SHA256SUMS` passes in the download folder of a
+  release.
+- The development tree resolves `cross-spawn` 7.1.2, past GHSA-ghv9-86vm-4v8m.
+
 ## 0.0.1 (2026-12-01)
 
 Documentation and CI only: no method, option or behaviour changes.
