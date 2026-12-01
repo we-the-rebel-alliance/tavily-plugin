@@ -42,7 +42,7 @@ python3 -m venv .cache/docs-venv
 
 ## The contract pin
 
-`package.json` pins the contract to its release tag, `github:we-the-rebel-alliance/plugin-contract#v0.0.0`, and moves
+`package.json` pins the contract to its release tag, `github:we-the-rebel-alliance/plugin-contract#v0.1.1`, and moves
 the pin with the contract's release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` may record the contract's repository over `git+ssh`; CI rewrites that URL to HTTPS

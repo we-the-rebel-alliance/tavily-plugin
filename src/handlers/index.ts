@@ -4,6 +4,7 @@
  * A handler says what one method looks like and does the work; `register` adds the account selector, the doors, the
  * permission assertions and the answer checks. The provider is the only layer that reads OpenCode's MCP servers.
  */
+import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ServerList } from "../provider/client.ts"
@@ -24,6 +25,8 @@ export interface HandlerRuntime {
   readonly mcp: ServerList
   /** What account registration could not do; `status` reports the first one. */
   readonly accountProblems: readonly string[]
+  /** The account recorder, built once in `setup`: `status` gives it every status list it answers. */
+  readonly accountEvents: AccountTelemetry
 }
 
 /** Every method's handler. */

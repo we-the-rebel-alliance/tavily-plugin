@@ -1,10 +1,14 @@
 /** The handlers, driven through their real entry, with a synthetic MCP server list and no host. */
+import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { UnguardedAgentsResult } from "@we-the-rebel-alliance/plugin-contract/access"
 import type { Bus } from "@we-the-rebel-alliance/plugin-contract/bus"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { handlersFor, type HandlerRuntime } from "../../src/handlers/index.ts"
 import { manifest, version } from "../../src/manifest.ts"
 import type { ServerEntry } from "../../src/provider/client.ts"
+
+/** A recorder that writes nothing: the tests that do not read the account log keep off the machine's own log. */
+export const SILENT_ACCOUNT_EVENTS: AccountTelemetry = { record: () => undefined }
 
 /** The options the fixture and the tests use: two invented aliases. */
 export const OPTIONS = { accounts: { work: {}, personal: {} } } as const
@@ -24,6 +28,7 @@ export function runtimeFor(overrides: Partial<HandlerRuntime> = {}): HandlerRunt
     options: OPTIONS,
     mcp: { list: async () => ({ data: SERVERS }) },
     accountProblems: [],
+    accountEvents: SILENT_ACCOUNT_EVENTS,
     ...overrides,
   }
 }
