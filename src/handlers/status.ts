@@ -3,7 +3,8 @@
  * costs no Tavily credits: it reads the manifest, OpenCode's MCP server list and the agents' rules.
  *
  * The answer is the contract's `statusAnswer` over `STATUS_SCHEMA`: the plugin and host identity, one entry per alias
- * from OpenCode's own server state, the agents that no longer hold the generated rules, and one next step.
+ * from OpenCode's own server state, the agents that no longer hold the generated rules, and one next step. Every list
+ * goes to the account recorder too, so an account whose state changed writes its one event to the local log.
  */
 import { accountStatuses, accountsOf, redactReason, statusAnswer, STATUS_SCHEMA, type AccountSignal } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
@@ -33,6 +34,8 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
         problems.push(`OpenCode's MCP server list could not be read: ${reason}`)
       }
       const accounts = accountStatuses(profiles, accountSignals)
+      // Every status list reaches the account recorder: a changed state writes its one event, an unchanged one none.
+      runtime.accountEvents.record(accounts)
 
       return statusAnswer({
         manifest: runtime.manifest,

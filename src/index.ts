@@ -6,6 +6,7 @@
  * This file never calls `ctx.tool`, `ctx.rpc` or `ctx.permission` itself.
  */
 import { Plugin } from "@opencode/plugin"
+import { createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { registerMcpAccounts } from "./accounts.ts"
 import { handlersFor } from "./handlers/index.ts"
@@ -31,6 +32,9 @@ export default Plugin.define({
     // The vendor's MCP server holds the credentials: one server per alias, named tavily or tavily-<alias>.
     const accounts = await registerMcpAccounts(context, manifest, options, settings)
 
+    // One account recorder for the plugin's life: every status list gives it its accounts' states.
+    const accountEvents = createAccountTelemetry(manifest, { version })
+
     const handlers = handlersFor({
       manifest,
       version,
@@ -38,6 +42,7 @@ export default Plugin.define({
       options,
       mcp: context.mcp,
       accountProblems: accounts.problems,
+      accountEvents,
     })
     const registration = await register(context, manifest, handlers)
 
