@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
@@ -192,17 +193,35 @@ test("the CI workflow runs for the merge queue and cancels a superseded branch r
   )
 })
 
+test("the ci job fails unless every job it needs succeeded", () => {
+  const jobs = workflow(".github/workflows/ci.yml").jobs ?? {}
+  const gate = (jobs.ci?.steps ?? [])
+    .map((step) => (typeof step.run === "string" ? step.run : ""))
+    .find((script) => script.includes("RESULTS"))
+  assert.ok(gate !== undefined, "the ci job has no step that reads the jobs' results")
+  const run = (results: string): number =>
+    spawnSync("bash", ["-c", gate], { env: { ...process.env, RESULTS: results } }).status ?? -1
+  assert.equal(run("success success"), 0, "the ci gate fails when every job passed")
+  for (const results of ["success failure", "success skipped", "cancelled success", "failure success"]) {
+    const stopped = results.split(" ").find((result) => result !== "success") ?? results
+    assert.equal(run(results), 1, `the ci gate passes when a job ended ${stopped}`)
+  }
+})
+
 test("the docs workflow calls the org's reusable Pages publish with the permissions it needs", () => {
+  const text = read(".github/workflows/docs.yml")
   const jobs = workflow(".github/workflows/docs.yml").jobs ?? {}
   assert.deepEqual(Object.keys(jobs), ["pages"], "docs.yml has a job besides pages")
   assert.equal(jobs.pages?.uses, reusable("reusable-docs-publish.yml"), "docs.yml does not call the reusable Pages publish")
   assert.deepEqual(jobs.pages?.with, { runner: "boxd-public" }, "the pages job does not ask for the public runner")
   assert.deepEqual(
     jobs.pages?.permissions,
-    { pages: "write", "id-token": "write" },
-    "the pages job does not grant pages and id-token",
+    { contents: "read", pages: "write", "id-token": "write" },
+    "the pages job does not grant the called workflow contents, pages and id-token",
   )
+  assert.doesNotMatch(text, /^concurrency:/m, "docs.yml declares a concurrency group; the reusable declares the pages one")
 })
+
 
 test("the release workflow calls the org's reusable plugin release with a write token", () => {
   const jobs = workflow(".github/workflows/release.yml").jobs ?? {}
@@ -231,4 +250,38 @@ test("no metadata file or docs page uses a legacy word", () => {
     const text = prose(read(file))
     for (const [pattern, what] of LEGACY) assert.doesNotMatch(text, pattern, `${file} still uses ${what}`)
   }
+})
+
+test("the organisation defaults are not copied here, and the baseline metadata holds", () => {
+  for (const path of [
+    ".github/ISSUE_TEMPLATE/bug.yml",
+    ".github/ISSUE_TEMPLATE/feature.yml",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    "SECURITY.md",
+  ])
+    assert.ok(!existsSync(join(root, path)), `${path} is a copy of an organisation default`)
+
+  const pkg = JSON.parse(read("package.json")) as { private?: unknown; description?: string }
+  assert.equal(pkg.private, true, "package.json is not private")
+  const description = pkg.description ?? ""
+  assert.ok(description.length > 0 && description.length <= 120, `the description is ${description.length} characters`)
+  assert.doesNotMatch(description, /\.$/, "the description ends with a full stop")
+
+  assert.doesNotMatch(read("package-lock.json"), /git\+ssh:\/\//, "package-lock.json resolves a dependency over git+ssh")
+
+  for (const file of readdirSync(join(root, ".github", "workflows")))
+    assert.doesNotMatch(read(`.github/workflows/${file}`), /insteadOf/, `${file} rewrites a Git URL`)
+
+  assert.match(read("mkdocs.yml"), /^strict: true$/m, "mkdocs.yml does not build strict")
+
+  const rules = read(".github/CODEOWNERS")
+    .split("\n")
+    .map((line) => line.trim().replace(/\s+/g, " "))
+    .filter((line) => line !== "" && !line.startsWith("#"))
+  assert.deepEqual(rules, [
+    "* @we-the-rebel-alliance/plugin-maintainers",
+    "/package.json @we-the-rebel-alliance/contract-maintainers",
+    "/AGENTS.md @we-the-rebel-alliance/contract-maintainers",
+    "/docs/ @we-the-rebel-alliance/contract-maintainers",
+  ])
 })
