@@ -1,9 +1,10 @@
 # Contributing
 
 This repository is an OpenCode plugin on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.
-The contract is [docs/contract.md](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/contract.md),
+The contract is
+[docs/reference/contract.md](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/contract.md),
 the bar for every plugin repository is
-[docs/plugin-standard.md](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/plugin-standard.md),
+[docs/reference/plugin-standard.md](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md),
 and [AGENTS.md](AGENTS.md) is the working guide.
 
 ## Set up and check
@@ -26,8 +27,10 @@ npm run check
 | `plugin-kit check` | conformance T0 and T1 on 2.4.1, the doc file set, the forbidden patterns and no bundled kit |
 | `plugin-kit docs --check` | every generated doc section matches the manifest |
 
-CI runs the gate in a job named `check`, builds the docs site in a job named `docs`, and the required check `ci`
-passes only when both did. One full check at a time on a shared machine:
+CI calls the organisation's reusable plugin workflow, `we-the-rebel-alliance/.github`'s `reusable-plugin-ci.yml`,
+pinned to the commit it reviewed. Its `check` runs lint, typecheck, the committed bundle, the tests, `plugin-kit check`
+and the generated docs check; a `pack` job here runs `npm run test:pack`; the required check `ci` passes only when both
+did. One full check at a time on a shared machine:
 `flock /tmp/opencode/p4b-check.lock -c 'npm run check'`.
 
 The docs site builds with the pinned tools too:
@@ -42,11 +45,10 @@ python3 -m venv .cache/docs-venv
 
 ## The contract pin
 
-`package.json` pins the contract to its release tag, `github:we-the-rebel-alliance/plugin-contract#v0.1.1`, and moves
-the pin with the contract's release. Never copy a contract module into this repository.
-
-The committed `package-lock.json` may record the contract's repository over `git+ssh`; CI rewrites that URL to HTTPS
-before `npm ci`, so a runner needs no SSH key. Keep the GitHub dependency form the contract documents.
+`package.json` pins the contract to its release tag,
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.1.1`, and moves the pin with the contract's
+release. `package-lock.json` records the same URL over `git+https`, so a runner needs no SSH key. Never copy a contract
+module into this repository.
 
 ## Pull requests
 

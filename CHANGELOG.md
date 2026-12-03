@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.8 (2026-12-02)
+
+CI and documentation only: no method, option or behaviour changes.
+
+- CI calls the organisation's reusable plugin workflow on `boxd-public`: lint, typecheck, the committed bundle, the
+  tests, `plugin-kit check`, the generated docs check, the docs build and actionlint. The packed tarball's test stays a
+  job of its own, and the required `ci` check needs both.
+- Releases call the reusable plugin release, which writes bare-filename `SHA256SUMS` and a non-draft Release; the docs
+  site calls the reusable Pages publish.
+- The organisation's issue forms, its pull request template and `SECURITY.md` are removed here: they live once in
+  `we-the-rebel-alliance/.github`.
+- The package is private, and the lockfile resolves plugin-contract over `git+https`, so no workflow rewrites the URL.
+- `mkdocs.yml` builds with `strict: true`, and `AGENTS.md` and `CONTRIBUTING.md` link the standard and the contract at
+  `docs/reference/`.
+- The description is 120 characters or fewer with no full stop, and this release is 0.0.8, past the existing tags.
+
 ## 0.0.2 (2026-12-01)
 
 - plugin-contract `v0.1.1`: `status` and the `probe` refusals write their events in the contract's one envelope, so

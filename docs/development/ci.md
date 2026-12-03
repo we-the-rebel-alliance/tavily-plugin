@@ -1,36 +1,35 @@
 # CI
 
 The repository's workflows run on the organisation's runners. Every job asks for `boxd-public` by name, and a pull
-request from a fork waits for approval before it runs there. This page covers the two that gate a change and publish the
-documentation site; [Release](release.md) covers the third.
+request from a fork waits for approval before it runs there. The workflows call the reusable workflows in
+`we-the-rebel-alliance/.github`, pinned to the commit that was reviewed; [Release](release.md) covers the third.
 
-## `ci.yml`, on every pull request and every push to `master`
+## `ci.yml`, on every pull request, every push to `master` and the merge queue
 
 | Job | Runs | Proves |
 |---|---|---|
-| `docs` | `mkdocs build --strict` with the pinned tools | every page the `nav` names exists, and every link resolves |
-| `check` | `npm ci --ignore-scripts`, then the gate | lint, typecheck, the committed bundle, the tests, the pack test, `plugin-kit check` and `plugin-kit docs --check` |
-| `ci` | compares the two | the required check: it passes only when `docs` and `check` both passed |
+| `plugin` | `reusable-plugin-ci.yml` on `boxd-public`, with `install: true` | lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the generated docs, the docs site build, actionlint and the OpenCode install |
+| `pack` | `npm ci --ignore-scripts`, then `npm run test:pack` | the packed tarball carries the right files, and its `./server` entry loads as a plugin |
+| `ci` | compares the two | the required check: it passes only when `plugin` and `pack` both passed |
 
+The calling job is `plugin`, not `ci`: a called workflow's checks report as `<caller> / <callee>` (`plugin / check`,
+`plugin / ci`), and the organisation's ruleset requires a check named exactly `ci`, which the aggregate job carries.
 `ci` carries `if: always()` and compares the result of each job it needs, so a failed or skipped job fails the required
 check instead of skipping it green.
 
-The `check` job rebuilds `dist/` and fails when `git diff --exit-code dist/` finds the committed bundle stale. A Git
+The reusable `check` rebuilds `dist/` and fails when `git diff --exit-code dist/` finds the committed bundle stale. A Git
 install builds nothing, so the committed bundle is what a host runs.
 
 ## `docs.yml`, on a push to `master` and on a manual run
 
-| Job | Runs |
-|---|---|
-| `build` | `mkdocs build --strict`, then the Pages artefact |
-| `deploy` | `actions/deploy-pages`, only from a push to `master` |
-
-The deploy job carries the condition, so a manual run from another branch builds the site and stops. The site is at
+The `pages` job calls `reusable-docs-publish.yml` with `runner: boxd-public`, and grants `pages: write` and
+`id-token: write`. The called workflow's deploy job runs only from a push to `master`, so a manual run from another
+branch builds the site and stops. The site is at
 **https://we-the-rebel-alliance.github.io/tavily-plugin/**.
 
 ## Locally
 
-The same two commands CI runs:
+The same commands CI runs:
 
 ```sh
 npm ci --ignore-scripts
@@ -41,9 +40,4 @@ python3 -m venv .cache/docs-venv
 .cache/docs-venv/bin/mkdocs build --strict
 ```
 
-The `check` job rewrites the contract's Git URL to HTTPS before `npm ci`, because a runner has no SSH key. A local
-checkout that records the URL over `git+ssh` needs the same rewrite:
-
-```sh
-git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
-```
+`package-lock.json` resolves plugin-contract over `git+https`, so a local checkout needs no SSH key and no URL rewrite.
