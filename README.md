@@ -97,8 +97,9 @@ python3 -m venv .cache/docs-venv
 .cache/docs-venv/bin/mkdocs build --strict
 ```
 
-`npm run check` runs the gate: lint, typecheck, the committed bundle, the tests, the pack test, `plugin-kit check` and
-`plugin-kit docs --check`. CI also rebuilds `dist/` and fails when the committed bundle is stale. `.cache` sits outside
+`npm run check` runs the gate: lint, typecheck, the brand guard, the committed bundle, the tests, the pack test,
+`plugin-kit check` and `plugin-kit docs --check`. CI also rebuilds `dist/` and fails when the committed bundle is
+stale. `.cache` sits outside
 the tree `plugin-kit check` scans, and Git ignores it. `NOTICE` lists every package the bundle inlines, with its
 licence. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, the conventions and the pull request rules, and
 [AGENTS.md](AGENTS.md) is the working guide.

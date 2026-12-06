@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
-import type { ActionItem, MethodItem } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import type { MethodItem } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { parse } from "yaml"
 import { manifest } from "../../src/manifest.ts"
 
@@ -26,11 +26,15 @@ const SECTIONS = [
 /** The contract's five labelled lines, in the standard's order. */
 const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
-/** The standard's legacy words, as the checker matches them in prose. */
+/** The standard's legacy words, as the checker matches them in prose. The brand patterns are assembled so this file
+ * carries no brand word itself; the two names match inside a joined or camelCase form, as the brand guard does. */
 const LEGACY: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<!@)joe-broadhead\//, "an old repository path"],
   [/\bopencode-mem(?:ory)?\b/, "opencode-mem"],
   [/@joe-broadhead\//, "a package name outside code"],
+  [new RegExp(["jel", "ly"].join(""), "i"), "a legacy product name"],
+  [new RegExp(["to", "qan"].join(""), "i"), "a legacy product name"],
+  [new RegExp(`\\b${["ru", "ne"].join("")}s?\\b`, "i"), "a legacy renderer name"],
   [/\bParley\b/, "Parley"],
   [/\bMneme\b/, "Mneme"],
   [/\b(?:split from|formerly|moved from|renamed from)\b/i, "history"],
@@ -188,8 +192,12 @@ test("the docs site keeps OpenMono and Inter, pins every face and asks no font h
   const pages = readdirSync(join(root, "docs"), { recursive: true, encoding: "utf8" })
     .filter((path) => path.endsWith(".md"))
     .map((path) => read(`docs/${path}`))
-  const host = /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net|fontsource/
-  for (const text of [read("mkdocs.yml"), css, ...pages]) assert.doesNotMatch(text, host, "a page or stylesheet asks another host for a font")
+  const javascripts = readdirSync(join(root, "docs", "javascripts"), { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".js"))
+    .map((path) => read(`docs/javascripts/${path}`))
+  const host = /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net|font[s]ource/
+  for (const text of [read("mkdocs.yml"), css, ...pages, ...javascripts])
+    assert.doesNotMatch(text, host, "a page, script or stylesheet asks another host for a font")
 })
 
 test("the forbidden scan holds no exception for a brand word", () => {
@@ -210,12 +218,6 @@ test("actions cover every write-capable tool the plugin owns", () => {
   // A tools-only plugin over the vendor's MCP server declares no actions: the vendor owns the tools, so there is no
   // preview and commit for an action to name (plugin-contract contract §6).
   assert.equal(manifest.actions.length, 0, "a tools-only MCP plugin declares no actions")
-  for (const action of manifest.actions as readonly ActionItem[]) {
-    assert.notEqual(action.preview, action.commit, `${action.id} previews and commits the same method`)
-    const properties = (action.input as { properties?: Record<string, { title?: unknown }> }).properties ?? {}
-    for (const [name, schema] of Object.entries(properties))
-      assert.equal(typeof schema.title, "string", `${action.id} input ${name} has no title`)
-  }
 })
 
 test("the required ci job calls the org's reusable plugin CI on the public runner", () => {
@@ -246,11 +248,22 @@ test("the brand job runs the brand guard and the ci job needs it", () => {
   assert.ok(Array.isArray(needs) && needs.includes("brand"), "the ci job does not need brand")
 })
 
-test("the docs job builds the site strictly on the public runner and the ci job needs it", () => {
+test("the docs job builds the site strictly and proves its self-hosted fonts", () => {
   const jobs = workflow(".github/workflows/ci.yml").jobs ?? {}
   const docs = jobs.docs
   assert.equal(docs?.["runs-on"], "boxd-public", "the docs job does not run on boxd-public")
-  assert.ok(runs(docs).some((script) => script.includes("mkdocs build --strict")), "the docs job does not build the site strictly")
+  const scripts = runs(docs)
+  assert.ok(scripts.some((script) => script.includes("mkdocs build --strict")), "the docs job does not build the site strictly")
+  const fonts = scripts.find((script) => script.includes("site/fonts/openmono") && script.includes("--md-code-font"))
+  assert.ok(fonts !== undefined, "the docs job does not check the built site's fonts")
+  for (const face of ["OpenMono-Regular", "OpenMono-Italic", "OpenMono-SemiBold", "OpenMono-Bold"])
+    assert.ok(fonts.includes(face), `the built-site check does not require ${face}`)
+  assert.ok(fonts.includes("site/fonts/openmono/") && fonts.includes(".woff2"), "the built-site check does not read the OpenMono faces")
+  assert.ok(fonts.includes("site/fonts/inter/InterVariable.woff2"), "the built-site check does not require the Inter faces")
+  assert.match(fonts, /--md-code-font: "OpenMono"/, "the built-site check does not set code in OpenMono")
+  assert.match(fonts, /--md-text-font: "Inter"/, "the built-site check does not set text in Inter")
+  assert.ok(fonts.includes("fonts\\.googleapis\\.com"), "the built-site check does not refuse a font host")
+  assert.ok(fonts.includes("font[s]ource"), "the built-site check does not refuse a font package")
   const needs = jobs.ci?.needs
   assert.ok(Array.isArray(needs) && needs.includes("docs"), "the ci job does not need docs")
 })

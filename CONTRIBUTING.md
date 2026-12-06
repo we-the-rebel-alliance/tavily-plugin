@@ -21,6 +21,7 @@ npm run check
 | Step | What it proves |
 |---|---|
 | `npm run typecheck` | the sources and tests typecheck under strict settings |
+| `npm run check:brand` | no file names another product, and the guard fails on a planted name |
 | `npm run bundle` | `dist/index.js` is built from `src/index.ts` with esbuild and committed |
 | `npm test` | the manifest, accounts, provider, options, handlers, web search, skills and fixture tests pass |
 | `npm run test:pack` | the packed tarball carries the right files and its `./server` entry loads as a plugin |

@@ -9,8 +9,8 @@
 #                                       word that ends in the same letters
 #
 # `dist/` is skipped because it is the contract's bundled code, not this plugin's text; the contract's own release
-# removes its default brand constant. The lockfile and the changelog are history. The font files are binary assets and
-# name no product.
+# removes its default brand constant. The lockfile is history. Only the binary font files (`*.woff2`) are assets; their
+# `ATTRIBUTION.md` and `OFL.txt` beside them are text and are scanned.
 
 set -Eeuo pipefail
 
@@ -19,15 +19,15 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 name_a="jel""ly"
 name_b="to""qan"
 name_c="ru""ne"
-# A name is banned at a word edge, where an edge is start or end of line, or any byte that is not a letter or a digit.
-# `prune` and its relatives therefore pass, while the name itself, its plural, its hyphenated and its underscored
-# spellings all fail.
-banned="(^|[^[:alnum:]])(${name_a}|${name_b}|${name_c})s?([^[:alnum:]]|$)"
+# The first two names are banned anywhere, so a joined or camelCase form fails too. The third is banned at a word edge,
+# where an edge is start or end of line, or any byte that is not a letter or a digit, so `prune` and its relatives pass
+# while the name itself fails.
+banned="${name_a}|${name_b}|(^|[^[:alnum:]])${name_c}s?([^[:alnum:]]|$)"
 
-# Files a scan skips: built output, history and binary assets.
+# Files a scan skips: built output, history and binary font assets. Every text file, the changelog included, is read.
 skipped() {
   case "$1" in
-    dist/*|node_modules/*|package-lock.json|CHANGELOG.md|docs/fonts/*) return 0 ;;
+    dist/*|node_modules/*|package-lock.json|*.woff2) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -56,7 +56,7 @@ scan() {
   return "$found"
 }
 
-# Proves the check fails on a planted name, on a path naming a product, and passes an ordinary word.
+# Proves the check fails on planted names, a joined name and a path naming a product, and passes an ordinary word.
 self_test() {
   if ! scan >/dev/null 2>&1; then
     printf 'check-brand: --self-test needs a clean tree; this tree already fails\n' >&2
@@ -77,6 +77,18 @@ self_test() {
     status=1
   fi
   rm -f -- "$plant/name.txt"
+  printf 'a second name that must fail the check: %s\n' "$name_b" >"$plant/name.txt"
+  if scan >/dev/null 2>&1; then
+    printf 'check-brand: the second planted name passed the check\n' >&2
+    status=1
+  fi
+  rm -f -- "$plant/name.txt"
+  printf 'a joined name that must fail the check: hey%s\n' "$name_a" >"$plant/joined.txt"
+  if scan >/dev/null 2>&1; then
+    printf 'check-brand: a joined name passed the check\n' >&2
+    status=1
+  fi
+  rm -f -- "$plant/joined.txt"
   printf 'prune the stale frames, and prune them again\n' >"$plant/clean.txt"
   if ! scan >/dev/null 2>&1; then
     printf 'check-brand: an ordinary word failed the check\n' >&2
@@ -98,7 +110,7 @@ case "${1:-}" in
       printf 'check-brand: ok: %s files name no other product\n' "$count"
     else
       printf '\ncheck-brand: the file(s) above name another product.\n' >&2
-      printf 'Use a neutral name, or keep the name in a code span the checks ignore.\n' >&2
+      printf 'Use neutral wording; no file in this repository names another product.\n' >&2
       exit 1
     fi
     ;;

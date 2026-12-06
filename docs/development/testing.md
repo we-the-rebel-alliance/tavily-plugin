@@ -37,8 +37,9 @@ signed-in Tavily account; nobody has recorded one.
 
 ## The gate
 
-`npm run check` is the whole gate: lint, typecheck, the committed bundle, the tests, the pack test, `plugin-kit check`
-and `plugin-kit docs --check`. [CI](ci.md) runs it, and the docs job builds the site beside it.
+`npm run check` is the whole gate: lint, typecheck, the brand guard, the committed bundle, the tests, the pack test,
+`plugin-kit check` and `plugin-kit docs --check`. [CI](ci.md) runs it, and the docs job builds the site and proves its
+self-hosted fonts beside it.
 
 Run one full check at a time on a shared machine:
 
