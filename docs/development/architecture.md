@@ -13,7 +13,7 @@
 | Skills | `src/skills.ts` | registers `skills/<name>/SKILL.md` with OpenCode |
 | Web search | `src/websearch.ts` | selects OpenCode's built-in Tavily web search provider, when nothing earlier chose one |
 
-The entry is deliberately thin. `register` from the contract wires doors 1–3: one agent tool per method in the
+The entry is deliberately thin. `register` from the contract wires doors 1 to 3: one agent tool per method in the
 `tavily` namespace, the same tools in Code Mode, one RPC registration under `tavily`, the permission assertions and the
 access rules inserted into every agent. This repository never calls `ctx.tool`, `ctx.rpc` or `ctx.permission` itself.
 

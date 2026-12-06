@@ -63,7 +63,7 @@ spends Tavily credits, and the plugin sets no spending limit.
 OpenCode `>=2.4.1 <2.5.0`, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.8
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0
 opencode
 ```
 

@@ -13,14 +13,14 @@ conformance fixture is synthetic.
 
 | Test | Proves |
 |---|---|
-| `test/manifest.test.ts` | the package, the manifest shape, the method classes and the fixed-context line |
+| `test/manifest.test.ts` | the package, the manifest shape, the method classes, the actions coverage and the fixed-context line |
 | `test/accounts.test.ts` | one server per alias, the names, the URL, `oauth` and `timeout.execution` |
 | `test/provider.test.ts` | each MCP state's signal, the redaction, and the single live read |
 | `test/options.test.ts` | the plugin options and their refusals |
 | `test/probe.test.ts`, `test/status.test.ts` | the real handlers |
 | `test/websearch.test.ts` | the web search default |
 | `test/unit/skills.test.ts` | the YAML loader and skill registration |
-| `test/unit/repository.test.ts` | the README's sections and links, the contract's five lines in the README and the docs page, the docs site, the docs job, and no legacy word |
+| `test/unit/repository.test.ts` | the README's sections and links, the contract's five lines in the README and the docs page, the docs site and its self-hosted OpenMono and Inter faces, no brand-word exception, the workflows, and no legacy word |
 | `test/unit/dependencies.test.ts` | the lockfile resolves no cross-spawn below 7.1.0, and the manifest holds it with an override |
 | `test/bundle.test.ts` | the committed bundle carries the `.skill.transform` literal |
 | `test/host/skills.test.ts`, `test/host/surfaces.test.ts` | the skills, both server shapes and `status`/`probe` on the real 2.4.1 host |

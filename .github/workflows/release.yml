@@ -2,8 +2,9 @@ name: Release
 
 # A tag v<package.json version> on a master commit whose CI passed calls the organisation's reusable plugin release,
 # which makes a non-draft GitHub Release from the committed dist/: the packed package, plugin-kit's conformance report
-# and bare-filename SHA256SUMS. Nothing is published to npm: a consumer pins the tag,
-# github:we-the-rebel-alliance/tavily-plugin#v<version>, and dist/ is what that tag installs.
+# and bare-filename SHA256SUMS, so `sha256sum -c SHA256SUMS` passes in the download folder. Nothing is published to
+# npm: a consumer pins the tag, github:we-the-rebel-alliance/tavily-plugin#v<version>, and dist/ is what that tag
+# installs.
 #
 # Only the owner decides a release; an agent never pushes a tag on its own. The calling job grants `contents: write`,
 # or the called workflow's token cannot create the Release.

@@ -45,8 +45,8 @@ test("the tarball carries the runtime, the skills and the icons, and nothing els
   try {
     const packed = pack(destination)
     assert.equal(packed.name, PACKAGE)
-    assert.equal(packed.version, "0.0.8")
-    assert.equal(packed.filename, "we-the-rebel-alliance-tavily-plugin-0.0.8.tgz")
+    assert.equal(packed.version, "0.0.0")
+    assert.equal(packed.filename, "we-the-rebel-alliance-tavily-plugin-0.0.0.tgz")
     const files = packed.files.map((file) => file.path).sort()
     for (const path of REQUIRED) assert.ok(files.includes(path), `${path} is packed`)
     for (const file of files) {
@@ -90,7 +90,7 @@ test("the packed server entry imports as a Plugin.define value, without running 
     })
     const installed = JSON.parse(readFileSync(join(project, "node_modules", PACKAGE, "package.json"), "utf8"))
     assert.equal(installed.name, PACKAGE)
-    assert.equal(installed.version, "0.0.8")
+    assert.equal(installed.version, "0.0.0")
     assert.ok(existsSync(join(project, "node_modules", PACKAGE, "NOTICE")), "the installed package carries NOTICE")
 
     writeFileSync(

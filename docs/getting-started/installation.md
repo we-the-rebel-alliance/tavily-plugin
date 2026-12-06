@@ -9,10 +9,10 @@
 ## Install a release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.8
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0
 ```
 
-This release is `v0.0.8`; a later release pins its own tag. A Git install does not update by itself: remove the
+This release is `v0.0.0`; a later release pins its own tag. A Git install does not update by itself: remove the
 exact tag you installed and add the next one. Start a new OpenCode session after the install.
 
 The plugin refuses another OpenCode release with `HOST_UNTESTED` and the tested range in its next step.
