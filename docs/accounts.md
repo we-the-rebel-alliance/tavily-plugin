@@ -65,7 +65,7 @@ that alias in `accounts[]`, and `nextStep` is the first plugin problem, the sign
 ```
 
 That owner is **OpenCode's own connection identity**, the MCP server OpenCode runs for the alias, not a Tavily account
-or organization. `verified: false` says the plugin cannot vouch for it. `probe` reads no web content and does not prove
+or organisation. `verified: false` says the plugin cannot vouch for it. `probe` reads no web content and does not prove
 that the OAuth token is valid; `status` and a tool call do.
 
 ## Per-alias tools

@@ -1,9 +1,11 @@
 name: CI
 
-# Two jobs, both needed by `ci`. `plugin` calls the organisation's reusable plugin CI, which runs lint, typecheck, the
+# Four jobs, all needed by `ci`. `plugin` calls the organisation's reusable plugin CI, which runs lint, typecheck, the
 # committed bundle, the tests, `plugin-kit check`, the generated docs check, the docs site build and actionlint on the
 # org's public runner. `pack` runs the one step of `npm run check` the reusable workflow does not: the packed tarball's
-# test. `ci` is the required check: it passes only when both passed.
+# test. `brand` runs this repository's brand guard, which refuses another product's name in a committed file. `docs`
+# builds the site with `mkdocs build --strict` on the public runner. `ci` is the required check: it passes only when all
+# passed.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check, and the docs build in docs/development/testing.md.
 #
@@ -51,12 +53,56 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:pack
 
+  # The brand guard: no committed file names another product, and the guard proves it fails on a planted name.
+  brand:
+    name: brand
+    runs-on: boxd-public
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm run check:brand
+
+  # The docs site builds with the pinned tools, and `--strict` fails on a warning: a page the nav does not name, or a
+  # link that resolves nowhere, fails the required check.
+  docs:
+    name: docs
+    runs-on: boxd-public
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+      - run: .venv/bin/mkdocs build --strict
+      - name: The built site carries its fonts and asks no font host
+        run: |
+          set -euo pipefail
+          for face in OpenMono-Regular OpenMono-Italic OpenMono-SemiBold OpenMono-Bold; do
+            test -f "site/fonts/openmono/${face}.woff2"
+          done
+          test -f site/fonts/openmono/OFL.txt
+          test -f site/fonts/inter/InterVariable.woff2
+          test -f site/fonts/inter/InterVariable-Italic.woff2
+          grep -qF -- '--md-code-font: "OpenMono"' site/stylesheets/extra.css
+          grep -qF -- '--md-text-font: "Inter"' site/stylesheets/extra.css
+          if grep -rIlE 'fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net|font[s]ource' site; then
+            echo "the built site asks a font host" >&2
+            exit 1
+          fi
+
   # The one check the branch rule requires (`ci`): it passes only when every job above passed. It carries
   # `if: always()` so a failed or skipped job fails this one instead of skipping it green.
   ci:
     name: ci
     if: always()
-    needs: [plugin, pack]
+    needs: [plugin, pack, brand, docs]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:

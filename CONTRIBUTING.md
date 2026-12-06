@@ -21,6 +21,7 @@ npm run check
 | Step | What it proves |
 |---|---|
 | `npm run typecheck` | the sources and tests typecheck under strict settings |
+| `npm run check:brand` | no file names another product, and the guard fails on a planted name |
 | `npm run bundle` | `dist/index.js` is built from `src/index.ts` with esbuild and committed |
 | `npm test` | the manifest, accounts, provider, options, handlers, web search, skills and fixture tests pass |
 | `npm run test:pack` | the packed tarball carries the right files and its `./server` entry loads as a plugin |
@@ -29,8 +30,9 @@ npm run check
 
 CI calls the organisation's reusable plugin workflow, `we-the-rebel-alliance/.github`'s `reusable-plugin-ci.yml`,
 pinned to the commit it reviewed. Its `check` runs lint, typecheck, the committed bundle, the tests, `plugin-kit check`
-and the generated docs check; a `pack` job here runs `npm run test:pack`; the required check `ci` passes only when both
-did. One full check at a time on a shared machine:
+and the generated docs check; local `pack`, `brand` and `docs` jobs run `npm run test:pack`, `npm run check:brand` and
+`mkdocs build --strict`; the required check `ci` passes only when all four did. One full check at a time on a shared
+machine:
 `flock /tmp/opencode/p4b-check.lock -c 'npm run check'`.
 
 The docs site builds with the pinned tools too:

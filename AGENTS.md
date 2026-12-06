@@ -27,7 +27,8 @@ no spending limit.
 | Command | Does |
 |---|---|
 | `npm ci --ignore-scripts` | installs the dev tooling; there are no runtime dependencies |
-| `npm run check` | lint, typecheck, bundle, tests, the pack test, `plugin-kit check` and `plugin-kit docs --check` |
+| `npm run check` | lint, typecheck, the brand guard, bundle, tests, the pack test, `plugin-kit check` and `plugin-kit docs --check` |
+| `npm run check:brand` | the brand guard's self-test and tree scan: no file names another product |
 | `npm run bundle` | rebuilds `dist/index.js`; commit the result |
 | `npm run docs` | regenerates the generated doc sections from the manifest |
 | `npm run fixtures` | rebuilds the synthetic two-alias conformance fixture |

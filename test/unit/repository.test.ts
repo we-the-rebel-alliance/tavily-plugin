@@ -1,10 +1,13 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import type { MethodItem } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { parse } from "yaml"
+import { manifest } from "../../src/manifest.ts"
 
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 
@@ -23,16 +26,17 @@ const SECTIONS = [
 /** The contract's five labelled lines, in the standard's order. */
 const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
-/** The standard's legacy words, as the checker matches them in prose. */
+/** The standard's legacy words, as the checker matches them in prose. The brand patterns are assembled so this file
+ * carries no brand word itself; the two names match inside a joined or camelCase form, as the brand guard does. */
 const LEGACY: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<!@)joe-broadhead\//, "an old repository path"],
   [/\bopencode-mem(?:ory)?\b/, "opencode-mem"],
   [/@joe-broadhead\//, "a package name outside code"],
-  [/\bhey[- ]?jelly\b/i, "HeyJelly"],
-  [/\bJelly\b/, "Jelly, capitalised"],
+  [new RegExp(["jel", "ly"].join(""), "i"), "a legacy product name"],
+  [new RegExp(["to", "qan"].join(""), "i"), "a legacy product name"],
+  [new RegExp(`\\b${["ru", "ne"].join("")}s?\\b`, "i"), "a legacy renderer name"],
   [/\bParley\b/, "Parley"],
   [/\bMneme\b/, "Mneme"],
-  [/\btoqan artifacts\b/i, "toqan artifacts"],
   [/\b(?:split from|formerly|moved from|renamed from)\b/i, "history"],
 ]
 
@@ -163,6 +167,59 @@ test("the docs site is Material, and every page its nav names exists", () => {
   for (const line of requirements) assert.match(line, /==/, `docs/requirements.txt leaves ${line} unpinned`)
 })
 
+test("the docs site keeps OpenMono and Inter, pins every face and asks no font host", () => {
+  const config = parse(read("mkdocs.yml"), { logLevel: "error" }) as { theme?: { font?: unknown } }
+  assert.equal(config.theme?.font, false, "mkdocs.yml leaves the theme's font loader on")
+  const faces = [
+    ["openmono", ["OpenMono-Regular.woff2", "OpenMono-Italic.woff2", "OpenMono-SemiBold.woff2", "OpenMono-Bold.woff2"]],
+    ["inter", ["InterVariable.woff2", "InterVariable-Italic.woff2"]],
+  ] as const
+  const css = read("docs/stylesheets/extra.css")
+  for (const [directory, names] of faces) {
+    for (const file of ["OFL.txt", "ATTRIBUTION.md"])
+      assert.ok(existsSync(join(root, "docs/fonts", directory, file)), `docs/fonts/${directory}/${file} does not exist`)
+    const attribution = read(`docs/fonts/${directory}/ATTRIBUTION.md`)
+    for (const face of names) {
+      const path = join(root, "docs/fonts", directory, face)
+      assert.ok(existsSync(path), `docs/fonts/${directory}/${face} does not exist`)
+      const sha = createHash("sha256").update(readFileSync(path)).digest("hex")
+      assert.ok(attribution.includes(sha), `docs/fonts/${directory}/ATTRIBUTION.md does not pin ${face}`)
+      assert.ok(css.includes(`url("../fonts/${directory}/${face}")`), `extra.css does not declare ${face}`)
+    }
+  }
+  assert.match(css, /--md-code-font: "OpenMono"/, "extra.css does not set code in OpenMono")
+  assert.match(css, /--md-text-font: "Inter"/, "extra.css does not set text in Inter")
+  const pages = readdirSync(join(root, "docs"), { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".md"))
+    .map((path) => read(`docs/${path}`))
+  const javascripts = readdirSync(join(root, "docs", "javascripts"), { recursive: true, encoding: "utf8" })
+    .filter((path) => path.endsWith(".js"))
+    .map((path) => read(`docs/javascripts/${path}`))
+  const host = /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net|font[s]ource/
+  for (const text of [read("mkdocs.yml"), css, ...pages, ...javascripts])
+    assert.doesNotMatch(text, host, "a page, script or stylesheet asks another host for a font")
+})
+
+test("the forbidden scan holds no exception for a brand word", () => {
+  const path = join(root, ".plugin-kit/forbidden-allow")
+  if (existsSync(path)) assert.doesNotMatch(readFileSync(path, "utf8"), /:app-name\b/, "a brand word is allowed")
+})
+
+test("actions cover every write-capable tool the plugin owns", () => {
+  const method = (name: string): MethodItem => {
+    const found = manifest.methods[name]
+    assert.ok(found !== undefined, `${name} is declared`)
+    return found
+  }
+  for (const name of Object.keys(manifest.methods)) {
+    if (method(name).class === "read") continue
+    assert.match(name, /^mcp:/, `${name} is a write the plugin owns, so it needs a declared action`)
+  }
+  // A tools-only plugin over the vendor's MCP server declares no actions: the vendor owns the tools, so there is no
+  // preview and commit for an action to name (plugin-contract contract §6).
+  assert.equal(manifest.actions.length, 0, "a tools-only MCP plugin declares no actions")
+})
+
 test("the required ci job calls the org's reusable plugin CI on the public runner", () => {
   const jobs = workflow(".github/workflows/ci.yml").jobs ?? {}
   assert.equal(jobs.plugin?.uses, reusable("reusable-plugin-ci.yml"), "ci.yml does not call the reusable plugin CI")
@@ -180,6 +237,35 @@ test("the pack job runs the step of npm run check the reusable workflow does not
   assert.ok(runs(pack).includes("npm run test:pack"), "the pack job does not run the packed tarball's test")
   const needs = jobs.ci?.needs
   assert.ok(Array.isArray(needs) && needs.includes("pack"), "the ci job does not need pack")
+})
+
+test("the brand job runs the brand guard and the ci job needs it", () => {
+  const jobs = workflow(".github/workflows/ci.yml").jobs ?? {}
+  const brand = jobs.brand
+  assert.equal(brand?.["runs-on"], "boxd-public", "the brand job does not run on boxd-public")
+  assert.ok(runs(brand).includes("npm run check:brand"), "the brand job does not run the brand guard")
+  const needs = jobs.ci?.needs
+  assert.ok(Array.isArray(needs) && needs.includes("brand"), "the ci job does not need brand")
+})
+
+test("the docs job builds the site strictly and proves its self-hosted fonts", () => {
+  const jobs = workflow(".github/workflows/ci.yml").jobs ?? {}
+  const docs = jobs.docs
+  assert.equal(docs?.["runs-on"], "boxd-public", "the docs job does not run on boxd-public")
+  const scripts = runs(docs)
+  assert.ok(scripts.some((script) => script.includes("mkdocs build --strict")), "the docs job does not build the site strictly")
+  const fonts = scripts.find((script) => script.includes("site/fonts/openmono") && script.includes("--md-code-font"))
+  assert.ok(fonts !== undefined, "the docs job does not check the built site's fonts")
+  for (const face of ["OpenMono-Regular", "OpenMono-Italic", "OpenMono-SemiBold", "OpenMono-Bold"])
+    assert.ok(fonts.includes(face), `the built-site check does not require ${face}`)
+  assert.ok(fonts.includes("site/fonts/openmono/") && fonts.includes(".woff2"), "the built-site check does not read the OpenMono faces")
+  assert.ok(fonts.includes("site/fonts/inter/InterVariable.woff2"), "the built-site check does not require the Inter faces")
+  assert.match(fonts, /--md-code-font: "OpenMono"/, "the built-site check does not set code in OpenMono")
+  assert.match(fonts, /--md-text-font: "Inter"/, "the built-site check does not set text in Inter")
+  assert.ok(fonts.includes("fonts\\.googleapis\\.com"), "the built-site check does not refuse a font host")
+  assert.ok(fonts.includes("font[s]ource"), "the built-site check does not refuse a font package")
+  const needs = jobs.ci?.needs
+  assert.ok(Array.isArray(needs) && needs.includes("docs"), "the ci job does not need docs")
 })
 
 test("the CI workflow runs for the merge queue and cancels a superseded branch run", () => {
@@ -208,18 +294,27 @@ test("the ci job fails unless every job it needs succeeded", () => {
   }
 })
 
-test("the docs workflow calls the org's reusable Pages publish with the permissions it needs", () => {
+test("the docs workflow builds the site and publishes it to Pages from master alone", () => {
   const text = read(".github/workflows/docs.yml")
   const jobs = workflow(".github/workflows/docs.yml").jobs ?? {}
-  assert.deepEqual(Object.keys(jobs), ["pages"], "docs.yml has a job besides pages")
-  assert.equal(jobs.pages?.uses, reusable("reusable-docs-publish.yml"), "docs.yml does not call the reusable Pages publish")
-  assert.deepEqual(jobs.pages?.with, { runner: "boxd-public" }, "the pages job does not ask for the public runner")
-  assert.deepEqual(
-    jobs.pages?.permissions,
-    { contents: "read", pages: "write", "id-token": "write" },
-    "the pages job does not grant the called workflow contents, pages and id-token",
+  assert.deepEqual(Object.keys(jobs), ["build", "deploy"], "docs.yml does not build and deploy")
+  const build = jobs.build
+  assert.equal(build?.["runs-on"], "boxd-public", "the build job does not run on boxd-public")
+  assert.ok(runs(build).some((script) => script.includes("mkdocs build --strict")), "the build job does not build the site strictly")
+  const buildUses = (build?.steps ?? []).map((step) => step.uses).filter((uses): uses is string => typeof uses === "string")
+  for (const action of ["actions/configure-pages@", "actions/upload-pages-artifact@"])
+    assert.ok(buildUses.some((uses) => uses.startsWith(action)), `the build job does not use ${action}`)
+  const deploy = jobs.deploy
+  assert.equal(deploy?.["runs-on"], "boxd-public", "the deploy job does not run on boxd-public")
+  assert.equal(
+    deploy?.if,
+    "github.event_name == 'push' && github.ref == 'refs/heads/master'",
+    "the deploy job is not held to a push to master",
   )
-  assert.doesNotMatch(text, /^concurrency:/m, "docs.yml declares a concurrency group; the reusable declares the pages one")
+  const deployUses = (deploy?.steps ?? []).map((step) => step.uses).filter((uses): uses is string => typeof uses === "string")
+  assert.ok(deployUses.some((uses) => uses.startsWith("actions/deploy-pages@")), "the deploy job does not deploy Pages")
+  for (const uses of [...buildUses, ...deployUses]) assert.match(uses, /@[0-9a-f]{40}$/, `${uses} is not pinned to a full commit`)
+  assert.match(text, /^concurrency:\n {2}group: pages\n {2}cancel-in-progress: false$/m, "docs.yml does not hold one Pages run at a time")
 })
 
 
