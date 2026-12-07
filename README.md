@@ -34,8 +34,8 @@ spends Tavily credits, and the plugin sets no spending limit.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm. The
   docs site is published separately to GitHub Pages from `master`.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.1.1, pinned in `package-lock.json` at commit
-  `a6d5e94509995a05c24724564a5beebfc176fad0`; OpenCode's `@opencode/plugin` 2.4.1 host API, accepted from 2.4.1 to
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.4.0, pinned in `package-lock.json` at commit
+  `842ab9885458dc39c6264066802e19542062bbd2`; OpenCode's `@opencode/plugin` 2.4.1 host API, accepted from 2.4.1 to
   below 2.5.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
   pin.
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
