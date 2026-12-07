@@ -7,14 +7,14 @@ Every method, source, action and bus event the manifest declares.
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | — |
-| `probe` | read | optional | — |
+| `status` | read | none | none |
+| `probe` | read | optional | none |
 | `mcp:tavily_search` | write | optional | `tavily_search` |
 | `mcp:tavily_extract` | write | optional | `tavily_extract` |
 | `mcp:tavily_map` | write | optional | `tavily_map` |
 | `mcp:tavily_crawl` | write | optional | `tavily_crawl` |
 | `mcp:tavily_research` | write | optional | `tavily_research` |
-| `mcp:*` | write | optional | — |
+| `mcp:*` | write | optional | none |
 
 ### Sources
 

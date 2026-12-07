@@ -347,6 +347,31 @@ test("no metadata file or docs page uses a legacy word", () => {
   }
 })
 
+test("the contract pin matches the manifest, the lockfile and the pages", () => {
+  const name = "@we-the-rebel-alliance/plugin-contract"
+  const pkg = JSON.parse(read("package.json")) as { readonly devDependencies?: Record<string, string> }
+  const lock = JSON.parse(read("package-lock.json")) as {
+    readonly packages?: Record<string, { readonly version?: string; readonly resolved?: string; readonly devDependencies?: Record<string, string> }>
+  }
+  const pin = pkg.devDependencies?.[name] ?? ""
+  const tagged = /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#(v\d+\.\d+\.\d+)$/.exec(pin)
+  assert.ok(tagged !== null, "package.json does not pin the contract to a released tag over git+https")
+  const tag = tagged[1] as string
+  const entry = lock.packages?.[`node_modules/${name}`]
+  assert.equal(entry?.version, tag.slice(1), "the lockfile's contract version is not the manifest's tag")
+  const resolved = /^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#([0-9a-f]{40})$/.exec(entry?.resolved ?? "")
+  assert.ok(resolved !== null, "the lockfile does not resolve the contract over git+https at a full commit")
+  const commit = resolved[1] as string
+  assert.equal(lock.packages?.[""]?.devDependencies?.[name], pin, "the lockfile's root dependency is not the manifest's pin")
+  for (const file of ["README.md", "docs/reference/contract.md"]) {
+    const text = read(file)
+    assert.ok(text.includes(tag), `${file} does not name the contract tag ${tag}`)
+    assert.ok(text.includes(commit), `${file} does not name the contract commit ${commit}`)
+  }
+  assert.ok(read("CONTRIBUTING.md").includes(pin), "CONTRIBUTING.md does not name the contract pin")
+  assert.ok(read("NOTICE").includes(`## ${name} ${tag.slice(1)} (MIT)`), "NOTICE does not name the contract release")
+})
+
 test("the organisation defaults are not copied here, and the baseline metadata holds", () => {
   for (const path of [
     ".github/ISSUE_TEMPLATE/bug.yml",
