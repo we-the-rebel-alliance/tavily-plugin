@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.0.8] - 2026-12-07
+
+The first release above the `v0.0.0` wave, cut from the merged wave work.
+
+- The package resets to `0.0.8`, so the release tag sits above the `v0.0.7` line while the wave work, which landed on
+  `0.0.0`, publishes for the first time.
+- Contract: pinned to `plugin-contract` v0.4.1, commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`, over
+  `git+https://`. This is the wave release that attaches the Standard Schema validator to an RPC method's output
+  schema, keeps the sign-in page brand free, and writes `none` instead of a dash in generated tables.
+- A tools-only connector: Tavily's hosted MCP server owns the five tools (`tavily_search`, `tavily_extract`,
+  `tavily_map`, `tavily_crawl`, `tavily_research`) and the OAuth sign-in. The plugin adds one MCP server per account
+  alias, `status` through `statusAnswer`, `probe`, and the contract's access rules.
+- `capabilities`: the Tavily vendor and icons, host `>=2.4.1 <2.5.0` tested on 2.4.1, `accounts.via: "mcp"` with an
+  empty profile per alias, and the five `mcp:` tools classified `write` with `effect: "ask"` beside `mcp:*`.
+- No actions: the vendor owns every write-capable tool, so the contract's section 6 declares `actions` empty.
+- Options: `access`, `accounts`, `allowUntestedHost`, `websearch` and `executionTimeoutMs`.
+- The docs site keeps Inter 4.1 for text and OpenMono 1.001 for code in `docs/fonts/`, pinned by SHA-256 with their
+  licences and attributions; `theme.font: false` means no page asks another host for a font.
+- CI calls the organisation's reusable plugin CI on `boxd-public`, with a local pack job, a brand job and a required
+  `ci` gate. Releases call the reusable plugin release at the reviewed commit, which writes bare-filename
+  `SHA256SUMS`; nothing publishes to npm.
+- Docs, two skills, generated doc sections, a synthetic two-alias conformance fixture, unit and host tests and a pack
+  test. `NOTICE` lists every package inlined into the bundle with its verbatim licence, checked against the esbuild
+  metafile.
+
 ## 0.0.0 (2026-12-06)
 
 The first release of Tavily for OpenCode, on the v0 plugin-contract wave.
