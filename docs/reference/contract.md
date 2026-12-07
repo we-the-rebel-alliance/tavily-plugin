@@ -22,7 +22,7 @@ asks every repository to state the same five lines; this page is the full versio
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins the tag, as
-  `github:we-the-rebel-alliance/tavily-plugin#v0.0.0` does. The docs site is published separately to GitHub Pages from
+  `github:we-the-rebel-alliance/tavily-plugin#v0.0.8` does. The docs site is published separately to GitHub Pages from
   `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
