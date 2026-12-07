@@ -7,7 +7,7 @@ Every option is set in the plugin's entry in `opencode.json`. The table below is
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: all runs every method not marked effect ask, ask-changes asks before a non-read, read-only turns every non-read off. |
-| `accounts` | object | — | One empty profile per account alias. The alias is the whole setting; no secret goes in a profile. |
+| `accounts` | object | none | One empty profile per account alias. The alias is the whole setting; no secret goes in a profile. |
 | `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
 | `websearch` | boolean | `true` | Select OpenCode's built-in Tavily provider for the websearch tool when nothing earlier chose one. |
 | `executionTimeoutMs` | integer | `900000` | How long one Tavily tool call may run, in milliseconds: 1 minute to 1 hour. Research needs the most time. |

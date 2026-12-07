@@ -4,7 +4,7 @@
 
 The first release of Tavily for OpenCode, on the v0 plugin-contract wave.
 
-- A tools-only connector on plugin-contract v0.4.0: Tavily's hosted MCP server owns the five tools
+- A tools-only connector on plugin-contract v0.4.1: Tavily's hosted MCP server owns the five tools
   (`tavily_search`, `tavily_extract`, `tavily_map`, `tavily_crawl`, `tavily_research`) and the OAuth sign-in. The
   plugin adds one MCP server per account alias, `status` through `statusAnswer`, `probe`, and the contract's access
   rules.
@@ -17,10 +17,10 @@ The first release of Tavily for OpenCode, on the v0 plugin-contract wave.
   nothing earlier chose one) and `executionTimeoutMs` (the MCP server's `timeout.execution`).
 - The docs site keeps Inter 4.1 for text and OpenMono 1.001 for code in `docs/fonts/`, pinned by SHA-256 with their
   licences and attributions. `theme.font: false` means no page asks another host for a font.
-- The contract pin moves to `plugin-contract` v0.4.0, commit `842ab9885458dc39c6264066802e19542062bbd2`, with the
-  action metadata, the published event and page schemas and the package rules. `package.json`, the lockfile and the
-  contract pages name the tag and commit. The manifest is unchanged: the plugin declares no action, so it needs no new
-  action field.
+- The contract pin moves to `plugin-contract` v0.4.1, commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`, with the
+  Standard Schema marker on RPC output schemas, the brand-free sign-in page and the generated `none` cells.
+  `package.json`, the lockfile and the contract pages name the tag and commit. The manifest is unchanged: the plugin
+  declares no action, so it needs no new action field.
 - CI calls the organisation's reusable plugin CI on `boxd-public`, with a local pack job and a required `ci` gate.
   Releases call the reusable plugin release, pinned to the reviewed commit, which writes bare-filename `SHA256SUMS`;
   nothing publishes to npm.
