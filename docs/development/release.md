@@ -31,7 +31,7 @@ nothing. The owner pushes the tag; an agent never pushes one.
 4. It creates the GitHub Release with generated notes and those files.
 
 `NOTICE` carries the licence of every package the bundle inlines, and a test checks it against the bundle's metafile. The
-tarball carries the runtime, the skills and the icons, and nothing else.
+tarball carries the runtime, the skills, the icons, `README.md`, `LICENSE` and `NOTICE`, and nothing else.
 
 ## Install the release
 

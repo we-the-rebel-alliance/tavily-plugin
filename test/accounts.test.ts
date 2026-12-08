@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import type { AccountsContext } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { manifest } from "../src/manifest.ts"
-import { registerMcpAccounts, type AccountsContext } from "../src/accounts.ts"
+import { registerMcpAccounts } from "../src/accounts.ts"
 import { pluginOptions } from "../src/options.ts"
 
 /** A context with the two transforms, capturing the MCP servers a plugin registers. */

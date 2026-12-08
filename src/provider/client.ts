@@ -12,7 +12,7 @@ import { accountLabel, accountName, redactReason } from "@we-the-rebel-alliance/
 export const MCP_URL = "https://mcp.tavily.com/mcp/"
 
 /** One MCP server's state, as OpenCode reports it. The strings are the host's; an unknown one is an error for status. */
-export interface ServerStatus {
+interface ServerStatus {
   readonly status: string
   readonly error?: string | undefined
 }
@@ -29,7 +29,7 @@ export interface ServerList {
 }
 
 /** What the per-alias server config sets: how long one call may run. */
-export interface ServerConfigInput {
+interface ServerConfigInput {
   /** The MCP server's `timeout.execution`, from the plugin's `executionTimeoutMs`. */
   readonly executionTimeoutMs: number
 }
@@ -55,7 +55,7 @@ export function serverName(plugin: string, alias: string): string {
 }
 
 /** OpenCode's own connection identity for an alias: the MCP server it runs, not a Tavily account. */
-export interface ConnectionOwner {
+interface ConnectionOwner {
   readonly id: string
   readonly label: string
   readonly verified: false

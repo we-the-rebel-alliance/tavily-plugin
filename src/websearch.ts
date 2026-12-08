@@ -8,7 +8,7 @@
 import type { Plugin } from "@opencode/plugin"
 
 /** OpenCode's built-in Tavily web search provider. */
-export const WEBSEARCH_PROVIDER = "tavily"
+const WEBSEARCH_PROVIDER = "tavily"
 
 /**
  * Select the built-in provider when no earlier transform chose one, and only then.

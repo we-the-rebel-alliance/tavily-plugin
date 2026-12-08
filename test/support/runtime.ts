@@ -8,13 +8,13 @@ import { manifest, version } from "../../src/manifest.ts"
 import type { ServerEntry } from "../../src/provider/client.ts"
 
 /** A recorder that writes nothing: the tests that do not read the account log keep off the machine's own log. */
-export const SILENT_ACCOUNT_EVENTS: AccountTelemetry = { record: () => undefined }
+const SILENT_ACCOUNT_EVENTS: AccountTelemetry = { record: () => undefined }
 
 /** The options the fixture and the tests use: two invented aliases. */
 export const OPTIONS = { accounts: { work: {}, personal: {} } } as const
 
 /** The servers the synthetic runtime reports: both aliases connected. No Tavily server was contacted. */
-export const SERVERS: readonly ServerEntry[] = [
+const SERVERS: readonly ServerEntry[] = [
   { name: "tavily-work", status: { status: "connected" } },
   { name: "tavily-personal", status: { status: "connected" } },
 ]
@@ -41,7 +41,7 @@ const BUS: Bus = {
 } as unknown as Bus
 
 /** The call context a handler sees, as `register` builds it. */
-export function callFor(account: string, overrides: CallOverrides = {}): MethodCall {
+function callFor(account: string, overrides: CallOverrides = {}): MethodCall {
   return {
     sessionID: "ses_test",
     agent: "build",
@@ -57,7 +57,7 @@ export function callFor(account: string, overrides: CallOverrides = {}): MethodC
 }
 
 /** The parts of a call a test overrides: the agent list it answers, or the error it reports. */
-export interface CallOverrides {
+interface CallOverrides {
   readonly unguardedAgents?: () => Promise<UnguardedAgentsResult>
 }
 

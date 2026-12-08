@@ -20,6 +20,7 @@ npm run check
 
 | Step | What it proves |
 |---|---|
+| `npm run lint` | Biome's recommended rules pass over every source, test, script and workflow |
 | `npm run typecheck` | the sources and tests typecheck under strict settings |
 | `npm run check:brand` | no file names another product, and the guard fails on a planted name |
 | `npm run bundle` | `dist/index.js` is built from `src/index.ts` with esbuild and committed |

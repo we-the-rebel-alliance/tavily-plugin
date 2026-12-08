@@ -10,10 +10,10 @@ const ENTRY = join(REPOSITORY, "dist", "index.js")
 const ACTIVATION_TIMEOUT_MS = 20_000
 
 /** The plugin definition `dist/index.js` exports. */
-export type PluginDefinition = Plugin.Plugin
+type PluginDefinition = Plugin.Plugin
 
 /** One MCP server the plugin set through `ctx.mcp.transform`, with the config it set. */
-export interface RecordedServer {
+interface RecordedServer {
   readonly name: string
   readonly config: Readonly<Record<string, unknown>>
 }
@@ -25,7 +25,7 @@ interface ListedPlugin {
 }
 
 /** The part of the SDK host these tests read: its sessions, servers, skills, RPC and close. */
-export interface EmbeddedHost {
+interface EmbeddedHost {
   readonly sessions: {
     create(input: Record<string, unknown>): Promise<{ readonly id: string }>
     prompt(input: Record<string, unknown>): Promise<unknown>
@@ -38,7 +38,7 @@ export interface EmbeddedHost {
 }
 
 /** One activated host, with what the plugin registered. */
-export interface HostRun {
+interface HostRun {
   readonly host: EmbeddedHost
   /** The repository, where `package.json` and `skills/` live. */
   readonly repository: string

@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+A polish pass on the OpenCode 2.4.5 baseline: no method, schema or behaviour changes.
+
+- **Code:** thirteen names nothing else read are no longer exported (`ServerStatus`, `ServerConfigInput` and
+  `ConnectionOwner` in `src/provider/client.ts`, `SkillFile` in `src/skills.ts`, `WEBSEARCH_PROVIDER` in
+  `src/websearch.ts`, and eight names in the test support), and `src/accounts.ts` uses the contract's own
+  `AccountsContext` instead of its own copy of the type. `test/unit/exports.test.ts` holds the rule.
+- **Docs:** the test tables in `docs/development/testing.md` and `AGENTS.md` name all nineteen test files, including
+  `test/account-events.test.ts` and `test/unit/notice.test.ts`, which neither page named. The fixture comment no longer
+  points at a `docs/conformance.md` no repository carries, `docs/development/architecture.md` and
+  `docs/development/release.md` list `NOTICE` in what the tarball ships, and `CONTRIBUTING.md` names the lint step the
+  gate runs first. `test/unit/docs.test.ts` holds the install tag, the host range, the tested release, the test tables
+  and every page link to the manifest and the tree, and catches a page class the stylesheet does not style and a
+  stylesheet rule no page uses.
+- **Styles:** the stylesheet styles `.subtitle`, the class `docs/index.md` gives its one-line summary, and drops the tip
+  admonition rule no page uses.
+
 ## [0.0.9] - 2026-12-08
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

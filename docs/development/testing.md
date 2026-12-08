@@ -18,10 +18,14 @@ conformance fixture is synthetic.
 | `test/provider.test.ts` | each MCP state's signal, the redaction, and the single live read |
 | `test/options.test.ts` | the plugin options and their refusals |
 | `test/probe.test.ts`, `test/status.test.ts` | the real handlers |
+| `test/account-events.test.ts` | `status` writes one sign-in event per changed alias, and none for a repeated state |
 | `test/websearch.test.ts` | the web search default |
 | `test/unit/skills.test.ts` | the YAML loader and skill registration |
 | `test/unit/repository.test.ts` | the README's sections and links, the contract's five lines in the README and the docs page, the docs site and its self-hosted OpenMono and Inter faces, no brand-word exception, the workflows, and no legacy word |
+| `test/unit/exports.test.ts` | every exported name is read by a file other than the one that exports it |
+| `test/unit/docs.test.ts` | every install tag and tested release a page names is the manifest's, every test file is named here, and no page names a missing page |
 | `test/unit/dependencies.test.ts` | the lockfile resolves no cross-spawn below 7.1.0, and the manifest holds it with an override |
+| `test/unit/notice.test.ts` | `NOTICE` names every package the bundle inlines, with its verbatim licence |
 | `test/bundle.test.ts` | the committed bundle carries the `.skill.transform` literal |
 | `test/host/skills.test.ts`, `test/host/surfaces.test.ts` | the skills, both server shapes and `status`/`probe` on the real 2.4.5 host |
 | `test/fixture.test.ts` | the conformance fixture replays through the handlers |
