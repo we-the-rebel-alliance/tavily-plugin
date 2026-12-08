@@ -72,10 +72,12 @@
   border-radius: 4px;
 }
 
-/* Soft callout for tip admonitions (matches house primary) */
-.md-typeset .admonition.tip,
-.md-typeset details.tip {
-  border-color: #5b3fd6;
+/* The one-line summary under a page title: `docs/index.md` gives it as `<p class="subtitle">`. */
+.md-typeset .subtitle {
+  font-size: 1.25rem;
+  color: var(--md-default-fg-color--light);
+  margin-top: -0.5rem;
+  margin-bottom: 2rem;
 }
 
 /* Better table styling */
