@@ -37,7 +37,7 @@ export interface ServerConfigInput {
 /**
  * The MCP server config for one alias. OpenCode keys OAuth per server, so two aliases are two independent sign-ins.
  *
- * Only the fields 2.4.1's remote config defines: the server name (`tavily`, `tavily-work`) is what tells aliases
+ * Only the fields 2.4.5's remote config defines: the server name (`tavily`, `tavily-work`) is what tells aliases
  * apart, because that config has no display-title field.
  */
 export function serverConfig(input: ServerConfigInput): MCPServerConfig {

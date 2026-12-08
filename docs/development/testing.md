@@ -23,7 +23,7 @@ conformance fixture is synthetic.
 | `test/unit/repository.test.ts` | the README's sections and links, the contract's five lines in the README and the docs page, the docs site and its self-hosted OpenMono and Inter faces, no brand-word exception, the workflows, and no legacy word |
 | `test/unit/dependencies.test.ts` | the lockfile resolves no cross-spawn below 7.1.0, and the manifest holds it with an override |
 | `test/bundle.test.ts` | the committed bundle carries the `.skill.transform` literal |
-| `test/host/skills.test.ts`, `test/host/surfaces.test.ts` | the skills, both server shapes and `status`/`probe` on the real 2.4.1 host |
+| `test/host/skills.test.ts`, `test/host/surfaces.test.ts` | the skills, both server shapes and `status`/`probe` on the real 2.4.5 host |
 | `test/fixture.test.ts` | the conformance fixture replays through the handlers |
 | `test/pack/pack.test.mjs` | the packed tarball's files, and that its `./server` entry imports |
 

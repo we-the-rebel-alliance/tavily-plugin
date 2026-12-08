@@ -2,17 +2,17 @@
 
 ## Requirements
 
-- OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.1`.
+- OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.5`.
 - A Tavily account with credits. Tavily's plan sets the spending limit.
 - Node 24 only for a checkout; a release install needs no build.
 
 ## Install a release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.8
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.9
 ```
 
-This release is `v0.0.8`; a later release pins its own tag. A Git install does not update by itself: remove the
+This release is `v0.0.9`; a later release pins its own tag. A Git install does not update by itself: remove the
 exact tag you installed and add the next one. Start a new OpenCode session after the install.
 
 The plugin refuses another OpenCode release with `HOST_UNTESTED` and the tested range in its next step.

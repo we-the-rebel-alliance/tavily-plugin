@@ -24,7 +24,7 @@ list means OpenCode could not answer, so nothing is known.
 
 ## The Tavily tools are absent
 
-Check that OpenCode is 2.4.1 or another 2.4.x, that the plugin is installed, and that the alias's server is signed in.
+Check that OpenCode is 2.4.5 or another 2.4.x, that the plugin is installed, and that the alias's server is signed in.
 The tools are `tavily_tavily_search` for `default` and `tavily-<alias>_tavily_search` for another alias, or
 `tools.tavily.tavily_search` in Code Mode (`tools["tavily-work"].tavily_search` for `work`).
 

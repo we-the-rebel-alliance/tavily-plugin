@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { parse as parseYaml } from "yaml"
 import { activate } from "../support/host.ts"
 
-test("every packaged skill is registered and listed by the real 2.4.1 host", async () => {
+test("every packaged skill is registered and listed by the real 2.4.5 host", async () => {
   const run = await activate()
   try {
     const answer = await run.host.skill.list({ location: { directory: run.directory } })
