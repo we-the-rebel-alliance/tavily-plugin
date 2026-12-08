@@ -23,6 +23,9 @@ check instead of skipping it green. It needs `plugin`, `pack`, `brand` and `docs
 The reusable `check` rebuilds `dist/` and fails when `git diff --exit-code dist/` finds the committed bundle stale. A Git
 install builds nothing, so the committed bundle is what a host runs.
 
+The runner's egress signs TLS with a certificate of its own, and Node trusts only its bundled roots, so `ci.yml` and
+`docs.yml` set `NODE_EXTRA_CA_CERTS` to the runner's CA bundle for their own jobs.
+
 ## `docs.yml`, on a push to `master` and on a manual run
 
 The `build` job installs the pinned docs tools and runs `mkdocs build --strict`, then uploads the Pages artifact. The

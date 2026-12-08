@@ -2,7 +2,7 @@
 //
 //   npm run test:pack
 //
-// `opencode plugin add <local path>` is not tested: OpenCode 2.4.1 refuses a local path ("must be an npm registry
+// `opencode plugin add <local path>` is not tested: OpenCode 2.4.5 refuses a local path ("must be an npm registry
 // package or Git package specifier"). The tarball is installed the way a registry or git install resolves it instead.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
@@ -45,8 +45,8 @@ test("the tarball carries the runtime, the skills and the icons, and nothing els
   try {
     const packed = pack(destination)
     assert.equal(packed.name, PACKAGE)
-    assert.equal(packed.version, "0.0.8")
-    assert.equal(packed.filename, "we-the-rebel-alliance-tavily-plugin-0.0.8.tgz")
+    assert.equal(packed.version, "0.0.9")
+    assert.equal(packed.filename, "we-the-rebel-alliance-tavily-plugin-0.0.9.tgz")
     const files = packed.files.map((file) => file.path).sort()
     for (const path of REQUIRED) assert.ok(files.includes(path), `${path} is packed`)
     for (const file of files) {
@@ -83,14 +83,14 @@ test("the packed server entry imports as a Plugin.define value, without running 
     const project = join(destination, "project")
     mkdirSync(project)
     writeFileSync(join(project, "package.json"), `${JSON.stringify({ name: "tavily-pack-test", private: true, type: "module" }, null, 2)}\n`)
-    execFileSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", tarball, "@opencode/plugin@2.4.1"], {
+    execFileSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", tarball, "@opencode/plugin@2.4.5"], {
       cwd: project,
       stdio: "pipe",
       encoding: "utf8",
     })
     const installed = JSON.parse(readFileSync(join(project, "node_modules", PACKAGE, "package.json"), "utf8"))
     assert.equal(installed.name, PACKAGE)
-    assert.equal(installed.version, "0.0.8")
+    assert.equal(installed.version, "0.0.9")
     assert.ok(existsSync(join(project, "node_modules", PACKAGE, "NOTICE")), "the installed package carries NOTICE")
 
     writeFileSync(

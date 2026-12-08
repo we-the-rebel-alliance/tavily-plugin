@@ -34,8 +34,8 @@ spends Tavily credits, and the plugin sets no spending limit.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm. The
   docs site is published separately to GitHub Pages from `master`.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.4.1, pinned in `package-lock.json` at commit
-  `ae5b758c92cc6652d8738ce130b766026cfbbabd`; OpenCode's `@opencode/plugin` 2.4.1 host API, accepted from 2.4.1 to
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.4.3, pinned in `package-lock.json` at commit
+  `a1c2ddc6f4337d061285081cb70a884ce8891f90`; OpenCode's `@opencode/plugin` 2.4.5 host API, accepted from 2.4.1 to
   below 2.5.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
   pin.
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
@@ -63,7 +63,7 @@ spends Tavily credits, and the plugin sets no spending limit.
 OpenCode `>=2.4.1 <2.5.0`, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.8
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.9
 opencode
 ```
 
@@ -165,7 +165,7 @@ None.
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
-| `PERMISSION_DENIED` | the person's grant does not cover the call |
+| `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
 | `PLAN_USED` | the plan was already used by an earlier commit |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |

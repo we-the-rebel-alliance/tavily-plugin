@@ -43,7 +43,7 @@ Tavily tool call runs on that server, not in the plugin. The plugin holds no cre
 
 ## Requirements
 
-- OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.1`.
+- OpenCode `>=2.4.1 <2.5.0`, tested on `2.4.5`.
 - A Tavily account with credits. Tavily's plan sets the spending limit; the plugin sets none.
 - Node 24 to build the plugin. An install needs no build, because `dist/index.js` is committed.
 

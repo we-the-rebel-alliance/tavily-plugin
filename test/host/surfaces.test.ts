@@ -25,7 +25,7 @@ test("the real host registers both alias servers at Tavily's URL and answers sta
 
     const status = (await call(run, "status", {})) as Record<string, unknown>
     assert.equal(status.name, "tavily")
-    assert.equal(status.version, "0.0.8")
+    assert.equal(status.version, "0.0.9")
     assert.deepEqual((status.accounts as { alias: string }[]).map((account) => account.alias), ["work", "personal"])
     assert.ok(["ready", "needs_sign_in", "error"].includes(String(status.state)))
     assert.ok(Array.isArray(status.unguardedAgents))

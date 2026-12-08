@@ -1,4 +1,4 @@
-/** The real OpenCode 2.4.1 host for the plugin's host tests: load `dist/`, activate it, and read what it registered. */
+/** The real OpenCode 2.4.5 host for the plugin's host tests: load `dist/`, activate it, and read what it registered. */
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -134,7 +134,7 @@ async function waitForActive(host: EmbeddedHost, directory: string, pluginID: st
 }
 
 /**
- * Load the built entry into the embedded `@opencode/sdk` 2.4.1 host, in an empty temporary project, and activate it.
+ * Load the built entry into the embedded `@opencode/sdk` 2.4.5 host, in an empty temporary project, and activate it.
  *
  * OpenCode discovers `<project>/skills` itself, so the project is never the repository: a listed skill can only have
  * come from the plugin's own `ctx.skill` registration. `HOME` and the XDG roots are isolated too, before the SDK is
@@ -158,7 +158,7 @@ export async function activate(options: Readonly<Record<string, unknown>> = OPTI
     const created = await OpenCode.create({
       plugins: [withTestContext(plugin, servers, options)],
       config: { directory: project },
-      app: { name: "opencode", version: "2.4.1" },
+      app: { name: "opencode", version: "2.4.5" },
       log: { level: "error", emit: () => undefined },
     })
     host = created

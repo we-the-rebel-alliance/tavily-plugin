@@ -80,7 +80,7 @@ scripts/record-fixture.mjs rebuilds the synthetic recording
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code. Delete
    rather than deprecate.
 9. **One provider endpoint**, named once in `src/provider/`.
-10. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
+10. **Public OpenCode API only** (`@opencode/plugin` 2.4.5); the kit's forbidden list is final.
 
 ## Contract wiring
 
@@ -120,7 +120,7 @@ reviews its class.
 - `test/unit/dependencies.test.ts` proves the lockfile resolves no cross-spawn below 7.1.0, and the manifest holds it
   with an override.
 - `test/bundle.test.ts` proves the committed bundle carries the `.skill.transform` literal.
-- `test/host/skills.test.ts` and `test/host/surfaces.test.ts` prove the skills, both server shapes and `status`/`probe` on the real 2.4.1 host.
+- `test/host/skills.test.ts` and `test/host/surfaces.test.ts` prove the skills, both server shapes and `status`/`probe` on the real 2.4.5 host.
 - `test/fixture.test.ts` replays `fixtures/conformance.json` through the handlers.
 - `test/pack/pack.test.mjs` packs the tarball, checks its files, and imports the installed `./server` entry.
 
