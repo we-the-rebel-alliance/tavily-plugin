@@ -32,8 +32,8 @@ access rules inserted into every agent. This repository never calls `ctx.tool`, 
 
 ## The provider
 
-`src/provider/client.ts` is the only file that names Tavily. It holds one URL, `https://mcp.tavily.com/mcp/`, and two
-reads of OpenCode's own MCP server list:
+`src/provider/client.ts` is the only file that names Tavily's endpoint. It holds one URL, `https://mcp.tavily.com/mcp/`,
+and two reads of OpenCode's own MCP server list:
 
 - `status` maps each alias's server state to the contract's signal (`connected`, `needs_auth`, `failed`, `disabled`,
   `pending`, or no entry) and redacts a failure's reason;

@@ -18,6 +18,18 @@ A polish pass on the OpenCode 2.4.5 baseline: no method, schema or behaviour cha
 - **Styles:** the stylesheet styles `.subtitle`, the class `docs/index.md` gives its one-line summary, and drops the tip
   admonition rule no page uses.
 
+A greenfield sweep after it: dead surface and doc drift removed, and no method, schema or behaviour changes.
+
+- **Code:** the `docs:check` script is gone, because `npm run check` already runs `plugin-kit docs --check` and nothing
+  else called it. `scripts/check-brand.sh --help` prints its header alone, because its `sed` range ended on a comment the
+  file does not carry and printed the whole script. The one en dash in `src/index.ts` is a plain `to`.
+- **Docs:** the release sections of `README.md`, `CONTRIBUTING.md` and `docs/development/release.md` said the release
+  workflow runs the whole gate; it runs `plugin-kit check` on the tagged tree, and `ci.yml` runs the gate.
+  `docs/development/architecture.md` said `src/provider/client.ts` is the only file that names Tavily; it is the only
+  file that names Tavily's endpoint.
+- **Tests:** the comment in `test/bundle.test.ts` named a release bot that reads the bundle for a literal; no workflow
+  does, so the test now says what it proves.
+
 ## [0.0.9] - 2026-12-08
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

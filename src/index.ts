@@ -2,7 +2,7 @@
  * The plugin's one entry: `Plugin.define({ id, setup })`, the host gate, the accounts, the skills, the web search
  * default, and one `register` call.
  *
- * `register` wires doors 1–3 from `handlers`, resolves accounts, generates the access rules and builds the bus writer.
+ * `register` wires doors 1 to 3 from `handlers`, resolves accounts, generates the access rules and builds the bus writer.
  * This file never calls `ctx.tool`, `ctx.rpc` or `ctx.permission` itself.
  */
 import { Plugin } from "@opencode/plugin"

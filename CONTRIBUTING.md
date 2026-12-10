@@ -76,6 +76,6 @@ Releases are tags, not npm packages. A release is prepared in one pull request,
 `chore(release): prepare vX.Y.Z`: the version in `package.json` and `package-lock.json`, the `CHANGELOG.md` section, and
 `npx plugin-kit docs` if the manifest changed. Once it is merged and CI passed, the lead runs
 `npx plugin-kit release <version>` on `master`, which checks the version and the changelog section and cuts the tag
-locally, and the owner pushes it. The release workflow checks that the tag names the package's version, runs the gate,
-and creates the GitHub release with the packed tarball, the conformance report and `SHA256SUMS`. A host installs
-`github:we-the-rebel-alliance/tavily-plugin#v<version>`.
+locally, and the owner pushes it. The release workflow checks that the tag names the package's version, runs
+`plugin-kit check` on the tagged tree, and creates the GitHub release with the packed tarball, the conformance report and
+`SHA256SUMS`. A host installs `github:we-the-rebel-alliance/tavily-plugin#v<version>`.
