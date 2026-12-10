@@ -118,7 +118,7 @@ case "${1:-}" in
     self_test
     ;;
   -h | --help)
-    sed -n '/^# Tavily.s brand guard/,/^# name no product/p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '/^# Tavily.s brand guard/,/^# `ATTRIBUTION.md`/p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     printf 'check-brand: unknown argument: %s (see --help)\n' "$1" >&2

@@ -108,8 +108,9 @@ licence. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, the conventions and 
 
 A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the `CHANGELOG.md`
 section. Once it is merged and CI passed, the owner pushes the tag. The Release workflow checks that the tag names the
-package's version, runs the gate, and publishes a GitHub release with the packed tarball, the conformance report and
-`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/tavily-plugin#v<version>`; the steps are in
+package's version, runs `plugin-kit check` on the tagged tree, and publishes a GitHub release with the packed tarball,
+the conformance report and `SHA256SUMS`. A host installs it as
+`github:we-the-rebel-alliance/tavily-plugin#v<version>`; the steps are in
 [Release](docs/development/release.md).
 
 ## Licence
