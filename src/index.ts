@@ -44,7 +44,7 @@ export default Plugin.define({
       accountProblems: accounts.problems,
       accountEvents,
     })
-    const registration = await register(context, manifest, handlers)
+    const registration = await register(context, manifest, handlers, { telemetry: { version } })
 
     const stops: (() => Promise<void>)[] = []
     try {

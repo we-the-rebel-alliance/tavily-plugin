@@ -17,7 +17,7 @@ import { run, runtimeFor } from "./support/runtime.ts"
 /** One line of the plugin's event log, as much as the account tests read. */
 interface EventLine {
   readonly type: string
-  readonly data: Readonly<Record<string, { readonly value: unknown }>>
+  readonly data: Readonly<Record<string, unknown>>
 }
 
 /** The events the recorder appended to `path`. */
@@ -30,7 +30,7 @@ function eventsAt(path: string): EventLine[] {
 
 /** The `[type, account, state]` of each line, the three values the account checks assert. */
 function statesAt(path: string): [string, unknown, unknown][] {
-  return eventsAt(path).map((event) => [event.type, event.data.account?.value, event.data.state?.value])
+  return eventsAt(path).map((event) => [event.type, event.data.account, event.data.state])
 }
 
 /** A runtime whose recorder writes to `path`, with a server list the test can change between statuses. */
@@ -56,8 +56,8 @@ test("a status writes each account's sign-in state once, and an unchanged status
     })
     await run(runtime, "status", {})
     assert.deepEqual(statesAt(path), [
-      ["account.signed_in.v1", "work", "ready"],
-      ["account.needs_sign_in.v1", "personal", "needs_sign_in"],
+      ["account.signed_in@1", "work", "ready"],
+      ["account.needs_sign_in@1", "personal", "needs_sign_in"],
     ])
 
     await run(runtime, "status", {})
@@ -76,8 +76,8 @@ test("a status that changes an account writes its one event", async () => {
     await run(runtime, "status", {})
     await run(runtime, "status", {})
     assert.deepEqual(statesAt(path), [
-      ["account.signed_in.v1", "work", "ready"],
-      ["account.signed_in.v1", "personal", "ready"],
+      ["account.signed_in@1", "work", "ready"],
+      ["account.signed_in@1", "personal", "ready"],
     ])
 
     servers.current = [
@@ -85,7 +85,7 @@ test("a status that changes an account writes its one event", async () => {
       { name: "tavily-personal", status: { status: "connected" } },
     ]
     await run(runtime, "status", {})
-    assert.deepEqual(statesAt(path).slice(2), [["account.signed_out.v1", "work", "needs_sign_in"]])
+    assert.deepEqual(statesAt(path).slice(2), [["account.signed_out@1", "work", "needs_sign_in"]])
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

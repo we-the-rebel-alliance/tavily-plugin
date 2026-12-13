@@ -4,6 +4,9 @@
 
 A polish pass on the OpenCode 2.4.5 baseline: no method, schema or behaviour changes.
 
+- **Contract pin:** `plugin-contract` moves to `v0.5.0`, commit `998140ecede77730e394dbde4dbdbc5fdb253557`, over
+  `git+https://`, passing `{ telemetry: { version } }` to `register(...)`.
+
 - **Code:** thirteen names nothing else read are no longer exported (`ServerStatus`, `ServerConfigInput` and
   `ConnectionOwner` in `src/provider/client.ts`, `SkillFile` in `src/skills.ts`, `WEBSEARCH_PROVIDER` in
   `src/websearch.ts`, and eight names in the test support), and `src/accounts.ts` uses the contract's own
