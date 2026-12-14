@@ -35,7 +35,8 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
       }
       const accounts = accountStatuses(profiles, accountSignals)
       // Every status list reaches the account recorder: a changed state writes its one event, an unchanged one none.
-      runtime.accountEvents.record(accounts)
+      // The call's W3C trace continues onto each event, so one request's account changes sit in one trace.
+      runtime.accountEvents.record(accounts, { traceparent: call.traceparent, tracestate: call.tracestate })
 
       return statusAnswer({
         manifest: runtime.manifest,

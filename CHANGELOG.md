@@ -1,25 +1,36 @@
 # Changelog
 
-## [Unreleased]
+## 0.0.10 (2026-12-14)
 
-A polish pass on the OpenCode 2.4.5 baseline: no method, schema or behaviour changes.
+The OpenCode 2.5.1 baseline on plugin-contract v0.6.0, with the v0.5.0 telemetry work it includes: no method, schema or
+behaviour changes.
 
-- **Contract pin:** `plugin-contract` moves to `v0.5.0`, commit `998140ecede77730e394dbde4dbdbc5fdb253557`, over
-  `git+https://`, passing `{ telemetry: { version } }` to `register(...)`.
-
+- **Host:** tested on OpenCode 2.5.1, inside the manifest's `>=2.4.5 <2.6.0` range, which keeps the one-release 2.4.5
+  floor. The dev dependencies `@opencode/plugin` and `@opencode/sdk` pin 2.5.1, and the host tests boot that release.
+- **Contract pin:** `plugin-contract` moves to `v0.6.0`, commit `b3af392c48abf670a85706b13230af0db119d63e`, over
+  `git+https://`, passing `{ telemetry: { version } }` to `register(...)`. `dist/index.js`, `NOTICE`,
+  `fixtures/conformance.json` and the generated docs are rebuilt against it.
+- **Telemetry:** `status` gives the account recorder the call's W3C trace, so `account.*@1` events continue
+  `call.traceparent` and `call.tracestate` instead of starting a fresh trace. `test/account-events.test.ts` holds it.
+- **Repository standards:** Decision 0058. `LICENSE` names `we-the-rebel-alliance` as the copyright holder, `AGENTS.md`
+  fits the 120-line budget with the organisation baseline block, the README carries the managed header and taglines, and
+  the forked `test/unit/repository.test.ts` gives way to the organisation's checker.
+- **CI:** `ci.yml` calls `reusable-plugin-ci.yml` at `master` with `opencode-version: "2.5.1"`, adds the `repo-check` job
+  over `reusable-repository-check.yml` at `master`, and needs both in `ci`; `release.yml` pins
+  `reusable-plugin-release.yml` at `df619fa03ec7fcd69cf0c415170edc204c6418b9`.
 - **Code:** thirteen names nothing else read are no longer exported (`ServerStatus`, `ServerConfigInput` and
   `ConnectionOwner` in `src/provider/client.ts`, `SkillFile` in `src/skills.ts`, `WEBSEARCH_PROVIDER` in
   `src/websearch.ts`, and eight names in the test support), and `src/accounts.ts` uses the contract's own
   `AccountsContext` instead of its own copy of the type. `test/unit/exports.test.ts` holds the rule.
-- **Docs:** the test tables in `docs/development/testing.md` and `AGENTS.md` name all nineteen test files, including
-  `test/account-events.test.ts` and `test/unit/notice.test.ts`, which neither page named. The fixture comment no longer
-  points at a `docs/conformance.md` no repository carries, `docs/development/architecture.md` and
+- **Docs:** the test tables in `docs/development/testing.md` and `AGENTS.md` name every test file, the fixture comment no
+  longer points at a `docs/conformance.md` no repository carries, `docs/development/architecture.md` and
   `docs/development/release.md` list `NOTICE` in what the tarball ships, and `CONTRIBUTING.md` names the lint step the
   gate runs first. `test/unit/docs.test.ts` holds the install tag, the host range, the tested release, the test tables
   and every page link to the manifest and the tree, and catches a page class the stylesheet does not style and a
   stylesheet rule no page uses.
 - **Styles:** the stylesheet styles `.subtitle`, the class `docs/index.md` gives its one-line summary, and drops the tip
   admonition rule no page uses.
+- The install pins in the README and the docs move to `v0.0.10`.
 
 ## [0.0.9] - 2026-12-08
 

@@ -26,14 +26,14 @@ npm run check
 | `npm run bundle` | `dist/index.js` is built from `src/index.ts` with esbuild and committed |
 | `npm test` | the manifest, accounts, provider, options, handlers, web search, skills and fixture tests pass |
 | `npm run test:pack` | the packed tarball carries the right files and its `./server` entry loads as a plugin |
-| `plugin-kit check` | conformance T0 and T1 on 2.4.5, the doc file set, the forbidden patterns and no bundled kit |
+| `plugin-kit check` | conformance T0 and T1 on 2.5.1, the doc file set, the forbidden patterns and no bundled kit |
 | `plugin-kit docs --check` | every generated doc section matches the manifest |
 
-CI calls the organisation's reusable plugin workflow, `we-the-rebel-alliance/.github`'s `reusable-plugin-ci.yml`,
-pinned to the commit it reviewed. Its `check` runs lint, typecheck, the committed bundle, the tests, `plugin-kit check`
-and the generated docs check; local `pack`, `brand` and `docs` jobs run `npm run test:pack`, `npm run check:brand` and
-`mkdocs build --strict`; the required check `ci` passes only when all four did. One full check at a time on a shared
-machine:
+CI calls the organisation's reusable plugin workflow, `we-the-rebel-alliance/.github`'s `reusable-plugin-ci.yml`, and
+its reusable repository check at `master`. Its `check` runs lint, typecheck, the committed bundle, the tests,
+`plugin-kit check` and the generated docs check; local `pack`, `brand`, `docs` and `repo-check` jobs run
+`npm run test:pack`, `npm run check:brand`, `mkdocs build --strict` and the repository standards check; the required
+check `ci` passes only when all five did. One full check at a time on a shared machine:
 `flock /tmp/opencode/p4b-check.lock -c 'npm run check'`.
 
 The docs site builds with the pinned tools too:
@@ -49,7 +49,7 @@ python3 -m venv .cache/docs-venv
 ## The contract pin
 
 `package.json` pins the contract to its release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.5.0`, and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.6.0`, and moves the pin with the contract's
 release. `package-lock.json` records the same URL over `git+https`, so a runner needs no SSH key. Never copy a contract
 module into this repository.
 

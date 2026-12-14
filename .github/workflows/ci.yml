@@ -1,11 +1,11 @@
 name: CI
 
-# Four jobs, all needed by `ci`. `plugin` calls the organisation's reusable plugin CI, which runs lint, typecheck, the
-# committed bundle, the tests, `plugin-kit check`, the generated docs check, the docs site build and actionlint on the
-# org's public runner. `pack` runs the one step of `npm run check` the reusable workflow does not: the packed tarball's
-# test. `brand` runs this repository's brand guard, which refuses another product's name in a committed file. `docs`
-# builds the site with `mkdocs build --strict` on the public runner. `ci` is the required check: it passes only when all
-# passed.
+# Five jobs, all needed by `ci`. `plugin` calls the organisation's reusable plugin CI, which runs lint, typecheck, the
+# committed bundle, the tests, `plugin-kit check`, the generated docs check, the docs site build, actionlint and an
+# OpenCode 2.5.1 install on the org's public runner. `pack` runs the one step of `npm run check` the reusable workflow
+# does not: the packed tarball's test. `brand` runs this repository's brand guard, which refuses another product's name in
+# a committed file. `docs` builds the site with `mkdocs build --strict` on the public runner. `repo-check` runs the
+# organisation's local repository standards check. `ci` is the required check: it passes only when all passed.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check, and the docs build in docs/development/testing.md.
 #
@@ -37,10 +37,11 @@ jobs:
   # `plugin / ci`), and the organisation's ruleset requires a check named exactly `ci`. The job below carries that name.
   plugin:
     name: plugin
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master
     with:
       runner: boxd-public
       install: true
+      opencode-version: "2.5.1"
 
   # `npm run check` also runs `test:pack`, which packs the tarball and loads its `./server` entry. The reusable
   # `check` runs neither, so this job runs it here.
@@ -103,12 +104,21 @@ jobs:
             exit 1
           fi
 
+  # The organisation's local standards check: README sections and managed header, AGENTS.md baseline, CODEOWNERS,
+  # MkDocs OpenMono pins, workflow pins and runner labels, house style and brand neutrality.
+  repo-check:
+    name: repo-check
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check.yml@master
+    with:
+      runner: boxd-public
+      kind: plugin
+
   # The one check the branch rule requires (`ci`): it passes only when every job above passed. It carries
   # `if: always()` so a failed or skipped job fails this one instead of skipping it green.
   ci:
     name: ci
     if: always()
-    needs: [plugin, pack, brand, docs]
+    needs: [plugin, pack, brand, docs, repo-check]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:

@@ -18,7 +18,11 @@ import { run, runtimeFor } from "./support/runtime.ts"
 interface EventLine {
   readonly type: string
   readonly data: Readonly<Record<string, unknown>>
+  readonly traceparent?: string
 }
+
+/** The trace the test call carries, from `test/support/runtime.ts`. */
+const CALL_TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
 /** The events the recorder appended to `path`. */
 function eventsAt(path: string): EventLine[] {
@@ -59,6 +63,8 @@ test("a status writes each account's sign-in state once, and an unchanged status
       ["account.signed_in@1", "work", "ready"],
       ["account.needs_sign_in@1", "personal", "needs_sign_in"],
     ])
+    for (const event of eventsAt(path))
+      assert.equal(event.traceparent, CALL_TRACE, `${event.type} does not continue the status call's trace`)
 
     await run(runtime, "status", {})
     assert.equal(eventsAt(path).length, 2, "a repeated state writes no second event")
