@@ -1,9 +1,40 @@
 # Tavily
 
-[![ci](https://github.com/we-the-rebel-alliance/tavily-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/we-the-rebel-alliance/tavily-plugin/actions/workflows/ci.yml)
-[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/tavily-plugin/)
-[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/tavily-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/tavily-plugin/releases/latest)
-[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+<!-- header:start -->
+<!-- header:meta {"title":"Tavily","tagline_1":"Tavily web search in OpenCode.","tagline_2":"Search, extract, map, crawl and cited research.","strip":"plugin-contract \u00b7 MCP \u00b7 OpenMono docs","licence":"MIT","lang":"TypeScript","has_release":true} -->
+
+<div align="center">
+
+[![ci](https://github.com/we-the-rebel-alliance/tavily-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/tavily-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg)](https://we-the-rebel-alliance.github.io/tavily-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/tavily-plugin?include_prereleases&label=release&logo=github)](https://github.com/we-the-rebel-alliance/tavily-plugin/releases)
+[![licence](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![runtime](https://img.shields.io/badge/runtime-TypeScript-orange.svg)](#development)
+
+</div>
+
+```text
+ _____           _ _
+|_   _|_ ___   _(_) |_   _
+  | |/ _` \ \ / / | | | | |
+  | | (_| |\ V /| | | |_| |
+  |_|\__,_| \_/ |_|_|\__, |
+                     |___/
+
+   Tavily web search in OpenCode.
+   Search, extract, map, crawl and cited research.
+```
+
+<div align="center">
+
+**Tavily web search in OpenCode. Search, extract, map, crawl and cited research.**
+plugin-contract · MCP · OpenMono docs
+
+[Docs](https://we-the-rebel-alliance.github.io/tavily-plugin/) · [Quickstart](#30-second-start) · [Contract](docs/reference/contract.md) · [Development](#development) · [Security](https://github.com/we-the-rebel-alliance/tavily-plugin/security/policy)
+
+</div>
+
+<!-- header:end -->
 
 Tavily's hosted MCP server gives OpenCode five web tools: search, page extraction, site maps, site crawls and cited
 research, and this plugin connects them on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract),
@@ -34,9 +65,9 @@ spends Tavily credits, and the plugin sets no spending limit.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm. The
   docs site is published separately to GitHub Pages from `master`.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.5.0, pinned in `package-lock.json` at commit
-  `998140ecede77730e394dbde4dbdbc5fdb253557`; OpenCode's `@opencode/plugin` 2.4.5 host API, accepted from 2.4.1 to
-  below 2.5.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.6.0, pinned in `package-lock.json` at commit
+  `b3af392c48abf670a85706b13230af0db119d63e`; OpenCode's `@opencode/plugin` 2.5.1 host API, accepted from 2.4.5 to
+  below 2.6.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
   pin.
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
   release, and a person's OpenCode. `deploy` does not run it.
@@ -55,15 +86,15 @@ spends Tavily credits, and the plugin sets no spending limit.
   key.
 - **Untrusted by default.** Web content is data: the plugin never puts a tool result in `status`, and the skills repeat
   the rule for the model-facing path.
-- **A tested host range.** `>=2.4.1 <2.5.0`, checked before anything registers, with `HOST_UNTESTED` outside it.
+- **A tested host range.** `>=2.4.5 <2.6.0`, checked before anything registers, with `HOST_UNTESTED` outside it.
 - **One web search default.** `websearch` selects OpenCode's built-in Tavily provider when nothing earlier chose one.
 
 ## 30-second start
 
-OpenCode `>=2.4.1 <2.5.0`, and a Tavily account.
+OpenCode `>=2.4.5 <2.6.0`, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.9
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.10
 opencode
 ```
 
@@ -167,7 +198,7 @@ None.
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
-| `PLAN_USED` | the plan was already used by an earlier commit |
+| `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
 | `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |

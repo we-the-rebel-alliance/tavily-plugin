@@ -62,7 +62,7 @@ setting:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.9",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.10",
       "options": {
         "accounts": { "work": {}, "personal": {} }
       }

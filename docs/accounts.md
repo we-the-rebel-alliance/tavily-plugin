@@ -52,6 +52,13 @@ The plugin's own state is `error` when the plugin has a problem of its own, such
 agent list it could not read; else `needs_sign_in` when an alias does; else `ready`. An alias's own `error` stays on
 that alias in `accounts[]`, and `nextStep` is the first plugin problem, the sign-in sentence, or null.
 
+## Events
+
+The plugin writes one local event when an alias's state changes: `account.signed_in@1`, `account.signed_out@1` or
+`account.needs_sign_in@1`, into its JSON Lines log. Each event continues the `status` call's W3C trace through
+`traceparent` and `tracestate`, so one request's account changes sit in one trace. An alias that has not changed writes
+nothing, and no event carries a token, a profile or a credential.
+
 ## Probe
 
 `probe` answers the account and its owner:

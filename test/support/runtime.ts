@@ -24,7 +24,7 @@ export function runtimeFor(overrides: Partial<HandlerRuntime> = {}): HandlerRunt
   return {
     manifest,
     version,
-    hostVersion: "2.4.5",
+    hostVersion: "2.5.1",
     options: OPTIONS,
     mcp: { list: async () => ({ data: SERVERS }) },
     accountProblems: [],
