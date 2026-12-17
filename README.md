@@ -65,8 +65,8 @@ spends Tavily credits, and the plugin sets no spending limit.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm. The
   docs site is published separately to GitHub Pages from `master`.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.6.0, pinned in `package-lock.json` at commit
-  `b3af392c48abf670a85706b13230af0db119d63e`; OpenCode's `@opencode/plugin` 2.5.1 host API, accepted from 2.4.5 to
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.8.0, pinned in `package-lock.json` at commit
+  `97fdf34a7deb0aebacf364b94174312a9ed41eff`; OpenCode's `@opencode/plugin` 2.5.1 host API, accepted from 2.4.5 to
   below 2.6.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
   pin.
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
@@ -155,6 +155,7 @@ MIT. See [LICENSE](LICENSE).
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
 | `mcp:tavily_search` | write | optional | `tavily_search` |
 | `mcp:tavily_extract` | write | optional | `tavily_extract` |

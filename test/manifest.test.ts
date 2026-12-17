@@ -39,8 +39,9 @@ test("accounts are held by the vendor's MCP server, one empty profile per alias"
 })
 
 test("every callable is classified, including the pass-through tools", () => {
-  assert.deepEqual(Object.keys(manifest.methods), ["status", "probe", ...TOOLS.map((tool) => `mcp:${tool}`), "mcp:*"])
+  assert.deepEqual(Object.keys(manifest.methods), ["status", "accounts_list", "probe", ...TOOLS.map((tool) => `mcp:${tool}`), "mcp:*"])
   assert.deepEqual(item("status"), { class: "read", accounts: "none" })
+  assert.deepEqual(item("accounts_list"), { class: "read", accounts: "none" })
   assert.deepEqual(item("probe"), { class: "read", accounts: "optional" })
   for (const tool of TOOLS) {
     assert.deepEqual(item(`mcp:${tool}`), { class: "write", accounts: "optional", operations: [tool], effect: "ask" })

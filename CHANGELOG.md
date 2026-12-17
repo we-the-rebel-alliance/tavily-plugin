@@ -7,6 +7,10 @@ behaviour changes.
 
 - **Host:** tested on OpenCode 2.5.1, inside the manifest's `>=2.4.5 <2.6.0` range, which keeps the one-release 2.4.5
   floor. The dev dependencies `@opencode/plugin` and `@opencode/sdk` pin 2.5.1, and the host tests boot that release.
+- **Multi-account reconciliation & contract v0.8.0:** updates the contract pin to `v0.8.0`
+  (`97fdf34a7deb0aebacf364b94174312a9ed41eff`), adds `accounts_list` (`accounts: "none"`) returning every configured
+  alias with its server, label and `active` state without mutating active credentials, and adds per-alias `revoke`
+  cleanup on disconnect.
 - **Contract pin:** `plugin-contract` moves to `v0.6.0`, commit `b3af392c48abf670a85706b13230af0db119d63e`, over
   `git+https://`, passing `{ telemetry: { version } }` to `register(...)`. `dist/index.js`, `NOTICE`,
   `fixtures/conformance.json` and the generated docs are rebuilt against it.

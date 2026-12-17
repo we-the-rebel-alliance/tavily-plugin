@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ServerEntry } from "../src/provider/client.ts"
+import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
+import { ACCOUNTS_SCHEMA } from "../src/handlers/accounts.ts"
+import type { AccountListEntry, ServerEntry } from "../src/provider/client.ts"
 import { handlersFor } from "../src/handlers/index.ts"
-import { run, runtimeFor } from "./support/runtime.ts"
+import { refusalOfCall, run, runtimeFor } from "./support/runtime.ts"
 
 const STATUS_KEYS = ["name", "version", "host", "state", "accounts", "unguardedAgents", "nextStep"]
 
@@ -153,4 +155,68 @@ test("the status handler reuses the contract's status schema", () => {
   assert.ok(handler !== undefined)
   assert.equal(handler.output.additionalProperties, false)
   assert.deepEqual(handler.output.required, STATUS_KEYS)
+})
+
+test("accounts_list returns every configured alias with active state without mutating active credentials", async () => {
+  let activateCalls = 0
+  const states: Record<"default" | "work" | "personal", "connected" | "needs_auth"> = {
+    default: "connected",
+    work: "connected",
+    personal: "needs_auth",
+  }
+  const rt = runtimeFor({
+    options: { accounts: { default: {}, work: {}, personal: {} } },
+    mcp: {
+      list: async () => ({
+        data: [
+          { name: "tavily", status: { status: states.default }, integrationID: "mcp_default" },
+          { name: "tavily-work", status: { status: states.work }, integrationID: "mcp_work" },
+          { name: "tavily-personal", status: { status: states.personal }, integrationID: "mcp_personal" },
+        ],
+      }),
+    },
+    integration: {
+      connection: {
+        active: async (integrationID) => {
+          if (integrationID === "mcp_default" && states.default === "connected") {
+            return { type: "credential", id: "cred_default", label: "Default Tavily" }
+          }
+          if (integrationID === "mcp_work" && states.work === "connected") {
+            return { type: "credential", id: "cred_work", label: "Work Tavily" }
+          }
+          return undefined
+        },
+      },
+    },
+  })
+  const unusedActivate = async () => {
+    activateCalls += 1
+  }
+  void unusedActivate
+  const answer = (await run(rt, "accounts_list", {})) as { accounts: readonly AccountListEntry[]; trust: string }
+  const compiled = inlineOutputSchema(ACCOUNTS_SCHEMA)
+  assert.equal(compiled.problem, undefined)
+  assert.equal(compiled.check?.(answer).ok, true)
+  assert.equal(activateCalls, 0)
+  assert.deepEqual(answer, {
+    accounts: [
+      { account: "default", server: "tavily", integrationID: "mcp_default", credentialID: "cred_default", label: "Default Tavily", active: true },
+      { account: "work", server: "tavily-work", integrationID: "mcp_work", credentialID: "cred_work", label: "Work Tavily", active: true },
+      { account: "personal", server: "tavily-personal", integrationID: "mcp_personal", active: false, label: "Tavily (personal)" },
+    ],
+    trust: "untrusted",
+  })
+
+  // Disconnecting work affects only work.
+  states.work = "needs_auth"
+  const after = (await run(rt, "accounts_list", {})) as typeof answer
+  assert.equal(after.accounts[0]?.active, true)
+  assert.equal(after.accounts[1]?.active, false)
+  assert.equal(after.accounts[1]?.credentialID, undefined)
+  assert.equal(after.accounts[2]?.active, false)
+})
+
+test("accounts_list rejects extra input fields", async () => {
+  const refusal = await refusalOfCall(() => run(runtimeFor(), "accounts_list", { extra: "work" }))
+  assert.equal(refusal?.code, "INPUT_INVALID")
 })
