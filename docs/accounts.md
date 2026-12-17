@@ -34,7 +34,7 @@ none, `probe` is refused with `ACCOUNT_REQUIRED`, whose next step lists the alia
 is `ACCOUNT_UNKNOWN`. `status` takes no account, and neither do Tavily's tools: their alias is the MCP server
 (`tavily-work_tavily_search`, or `tools["tavily-work"].tavily_search` in Code Mode).
 
-## Status
+## Status and account listing
 
 `status` lists every alias in the order the options name them, with `ready`, `needs_sign_in` or `error`, from
 OpenCode's own MCP server state:
@@ -51,6 +51,10 @@ OpenCode's own MCP server state:
 The plugin's own state is `error` when the plugin has a problem of its own, such as a server it could not register or an
 agent list it could not read; else `needs_sign_in` when an alias does; else `ready`. An alias's own `error` stays on
 that alias in `accounts[]`, and `nextStep` is the first plugin problem, the sign-in sentence, or null.
+
+`accounts_list` takes no account and returns every configured alias with its server, non-secret label and `active` state
+without mutating active credentials. Disconnecting or revoking one alias cleans up only that alias without affecting
+other aliases.
 
 ## Events
 

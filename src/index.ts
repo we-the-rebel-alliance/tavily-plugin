@@ -41,12 +41,13 @@ export default Plugin.define({
       hostVersion: context.app.version,
       options,
       mcp: context.mcp,
+      integration: context.integration,
       accountProblems: accounts.problems,
       accountEvents,
     })
     const registration = await register(context, manifest, handlers, { telemetry: { version } })
 
-    const stops: (() => Promise<void>)[] = []
+    const stops: (() => Promise<void>)[] = [() => accounts.dispose()]
     try {
       const skillsRegistration = await registerSkills(context, skills)
       stops.push(() => skillsRegistration.dispose())

@@ -8,6 +8,7 @@ import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/ac
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ServerList } from "../provider/client.ts"
+import { accountsHandler } from "./accounts.ts"
 import { probeHandler } from "./probe.ts"
 import { statusHandler } from "./status.ts"
 
@@ -23,6 +24,12 @@ export interface HandlerRuntime {
   readonly options: Readonly<Record<string, unknown>>
   /** OpenCode's live MCP server list, which `status` and `probe` read. */
   readonly mcp: ServerList
+  /** Optional read-only integration connection view for `accounts_list`. */
+  readonly integration?: {
+    readonly connection?: {
+      readonly active: (integrationID: string) => Promise<{ readonly type: string; readonly id?: string; readonly label?: string } | undefined>
+    }
+  }
   /** What account registration could not do; `status` reports the first one. */
   readonly accountProblems: readonly string[]
   /** The account recorder, built once in `setup`: `status` gives it every status list it answers. */
@@ -33,6 +40,7 @@ export interface HandlerRuntime {
 export function handlersFor(runtime: HandlerRuntime): HandlerTable {
   return {
     status: statusHandler(runtime),
+    accounts_list: accountsHandler(runtime),
     probe: probeHandler(runtime),
   }
 }

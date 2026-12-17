@@ -8,6 +8,7 @@ Every method, source, action and bus event the manifest declares.
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
 | `mcp:tavily_search` | write | optional | `tavily_search` |
 | `mcp:tavily_extract` | write | optional | `tavily_extract` |

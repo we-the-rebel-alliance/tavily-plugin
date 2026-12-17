@@ -1,24 +1,24 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { AccountsContext } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { manifest } from "../src/manifest.ts"
-import { registerMcpAccounts } from "../src/accounts.ts"
+import { registerMcpAccounts, type TavilyAccountsContext, type TavilyAccountsRegistration } from "../src/accounts.ts"
 import { pluginOptions } from "../src/options.ts"
 
 /** A context with the two transforms, capturing the MCP servers a plugin registers. */
 function context(existing: Readonly<Record<string, Record<string, unknown>>> = {}) {
   const servers = new Map<string, Record<string, unknown>>(Object.entries(existing))
   const writes: string[] = []
-  const fake = {
+  const fake: TavilyAccountsContext = {
     integration: {
       transform: async () => {
         throw new Error("the mcp mechanism must not touch the integration transform")
       },
     },
     mcp: {
-      transform: async (callback: (editor: { set(name: string, config: Record<string, unknown>): void }) => void) => {
+      transform: async (callback) => {
         callback({
-          set: (name, config) => {
+          set: (name: string, config: Record<string, unknown>) => {
             writes.push(name)
             servers.set(name, config)
           },
@@ -26,7 +26,7 @@ function context(existing: Readonly<Record<string, Record<string, unknown>>> = {
         return { dispose: async () => undefined }
       },
     },
-  } as unknown as AccountsContext
+  }
   return { fake, servers, writes }
 }
 
@@ -82,11 +82,106 @@ test("a server already named for an alias is set to the plugin's config", async 
   // The contract's accounts module sets each alias's config; it does not read the entry first. Documented in
   // docs/accounts.md: the plugin owns the servers it names, so a user entry under one of those names is replaced.
   const { fake, servers } = context({ "tavily-work": { type: "remote", url: "https://example.test/mcp" } })
-  await registerMcpAccounts(fake, manifest, { accounts: { work: {} } }, pluginOptions({}))
+  const reg = await registerMcpAccounts(fake, manifest, { accounts: { work: {} } }, pluginOptions({}))
   assert.deepEqual(servers.get("tavily-work"), {
     type: "remote",
     url: "https://mcp.tavily.com/mcp/",
     oauth: {},
     timeout: { execution: 900_000 },
   })
+  await reg.dispose()
+})
+
+test("default, work and personal aliases register, resolve and revoke independently", async () => {
+  const { fake, servers } = context()
+  const revoked: string[] = []
+  const reg: TavilyAccountsRegistration = await registerMcpAccounts(
+    fake,
+    manifest,
+    { accounts: { default: {}, work: {}, personal: {} } },
+    pluginOptions({}),
+    { onRevoke: (alias) => void revoked.push(alias) },
+  )
+  assert.deepEqual([...servers.keys()].sort(), ["tavily", "tavily-personal", "tavily-work"])
+  const plan = accountsOf(manifest, { accounts: { default: {}, work: {}, personal: {} } })
+  assert.equal(plan.ok, true)
+  if (!plan.ok) return
+  assert.deepEqual(resolveAccount(plan.value.accounts, { account: "default" }), { ok: true, alias: "default" })
+  assert.deepEqual(resolveAccount(plan.value.accounts, { account: "work" }), { ok: true, alias: "work" })
+  assert.deepEqual(resolveAccount(plan.value.accounts, { account: "personal" }), { ok: true, alias: "personal" })
+
+  await reg.revoke("work")
+  await reg.revoke("unknown")
+  assert.deepEqual(revoked, ["work"])
+  await reg.dispose()
+})
+
+test("disconnecting one alias via event stream revokes only that alias", async () => {
+  const servers = new Map<string, unknown>()
+  const states: Record<"default" | "work" | "personal", "connected" | "needs_auth"> = {
+    default: "connected",
+    work: "connected",
+    personal: "connected",
+  }
+  const activeCreds: Record<string, { type: "credential"; id: string; label: string } | undefined> = {
+    mcp_default: { type: "credential", id: "cred_default", label: "Default User" },
+    mcp_work: { type: "credential", id: "cred_work", label: "Work User" },
+    mcp_personal: { type: "credential", id: "cred_personal", label: "Personal User" },
+  }
+  let emitEvent: ((event: unknown) => void) | undefined
+  let closeEvents: (() => void) | undefined
+  const fake: TavilyAccountsContext = {
+    integration: {
+      transform: async () => undefined,
+      connection: {
+        active: async (integrationID) => activeCreds[integrationID],
+      },
+    },
+    mcp: {
+      transform: async (callback) => {
+        callback({ set: (name: string, config: unknown) => void servers.set(name, config) })
+        return { dispose: async () => undefined }
+      },
+      list: async () => ({
+        data: [
+          { name: "tavily", status: { status: states.default }, integrationID: "mcp_default" },
+          { name: "tavily-work", status: { status: states.work }, integrationID: "mcp_work" },
+          { name: "tavily-personal", status: { status: states.personal }, integrationID: "mcp_personal" },
+        ],
+      }),
+    },
+    event: {
+      subscribe: ({ signal }) => ({
+        async *[Symbol.asyncIterator]() {
+          while (signal?.aborted !== true) {
+            const next = await new Promise<unknown | undefined>((resolve) => {
+              emitEvent = resolve
+              closeEvents = () => resolve(undefined)
+              signal?.addEventListener("abort", () => resolve(undefined), { once: true })
+            })
+            if (next === undefined) break
+            yield next
+          }
+        },
+      }),
+    },
+  }
+
+  const revoked: string[] = []
+  const reg = await registerMcpAccounts(
+    fake,
+    manifest,
+    { accounts: { default: {}, work: {}, personal: {} } },
+    pluginOptions({}),
+    { onRevoke: (alias) => void revoked.push(alias) },
+  )
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  states.work = "needs_auth"
+  activeCreds.mcp_work = undefined
+  emitEvent?.({ type: "mcp.status.changed", data: { server: "tavily-work" } })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  closeEvents?.()
+  await reg.dispose()
+
+  assert.deepEqual(revoked, ["work"])
 })

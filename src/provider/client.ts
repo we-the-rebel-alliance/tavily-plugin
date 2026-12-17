@@ -21,6 +21,17 @@ interface ServerStatus {
 export interface ServerEntry {
   readonly name: string
   readonly status: ServerStatus
+  readonly integrationID?: string
+}
+
+/** One configured account's non-secret summary for `accounts_list`. */
+export interface AccountListEntry {
+  readonly account: string
+  readonly server: string
+  readonly integrationID?: string
+  readonly credentialID?: string
+  readonly label: string
+  readonly active: boolean
 }
 
 /** The live read of OpenCode's MCP servers: one `list()` call, never a cached copy. */
@@ -110,4 +121,49 @@ export function signalFor(entry: ServerEntry | undefined): AccountSignal {
 export async function signals(mcp: ServerList, plugin: string, aliases: readonly string[]): Promise<Record<string, AccountSignal>> {
   const entries = await serverEntries(mcp)
   return Object.fromEntries(aliases.map((alias) => [alias, signalFor(findServer(entries, serverName(plugin, alias)))]))
+}
+
+function cleanLabel(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback
+  const cleaned = value.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim()
+  return cleaned === "" ? fallback : cleaned.slice(0, 200)
+}
+
+/**
+ * Non-secret account summaries for `accounts_list`: reads `mcp.list()` and optional connection metadata without
+ * mutating active credentials.
+ */
+export async function accountInfos(
+  mcp: ServerList,
+  plugin: string,
+  title: string,
+  aliases: readonly string[],
+  connection?: { readonly active: (integrationID: string) => Promise<{ readonly type: string; readonly id?: string; readonly label?: string } | undefined> },
+): Promise<readonly AccountListEntry[]> {
+  const entries = await serverEntries(mcp).catch(() => [] as readonly ServerEntry[])
+  return Promise.all(
+    aliases.map(async (alias) => {
+      const name = serverName(plugin, alias)
+      const entry = findServer(entries, name)
+      const integrationID = typeof entry?.integrationID === "string" && entry.integrationID !== "" ? entry.integrationID : undefined
+      let credentialID: string | undefined
+      let rawLabel: unknown
+      if (integrationID !== undefined && connection !== undefined) {
+        const activeConn = await connection.active(integrationID).catch(() => undefined)
+        if (activeConn?.type === "credential") {
+          if (typeof activeConn.id === "string" && activeConn.id !== "") credentialID = activeConn.id
+          rawLabel = activeConn.label
+        }
+      }
+      const active = entry?.status.status === "connected"
+      return {
+        account: alias,
+        server: name,
+        ...(integrationID === undefined ? {} : { integrationID }),
+        ...(credentialID === undefined ? {} : { credentialID }),
+        label: cleanLabel(rawLabel, accountLabel(title, alias)),
+        active,
+      }
+    }),
+  )
 }
