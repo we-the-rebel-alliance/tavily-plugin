@@ -2,7 +2,7 @@ name: CI
 
 # Five jobs, all needed by `ci`. `plugin` calls the organisation's reusable plugin CI, which runs lint, typecheck, the
 # committed bundle, the tests, `plugin-kit check`, the generated docs check, the docs site build, actionlint and an
-# OpenCode 2.5.1 install on the org's public runner. `pack` runs the one step of `npm run check` the reusable workflow
+# OpenCode 2.6.4 install on the org's public runner. `pack` runs the one step of `npm run check` the reusable workflow
 # does not: the packed tarball's test. `brand` runs this repository's brand guard, which refuses another product's name in
 # a committed file. `docs` builds the site with `mkdocs build --strict` on the public runner. `repo-check` runs the
 # organisation's local repository standards check. `ci` is the required check: it passes only when all passed.
@@ -41,7 +41,7 @@ jobs:
     with:
       runner: boxd-public
       install: true
-      opencode-version: "2.5.1"
+      opencode-version: "2.6.4"
 
   # `npm run check` also runs `test:pack`, which packs the tarball and loads its `./server` entry. The reusable
   # `check` runs neither, so this job runs it here.

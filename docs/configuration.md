@@ -24,7 +24,7 @@ OpenCode's MCP sign-in.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.10",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.11",
       "options": {
         "access": "ask-changes",
         "accounts": {
@@ -53,7 +53,7 @@ OpenCode's MCP sign-in.
 - **`executionTimeoutMs`** (default `900000`, 1 minute to 1 hour) is the MCP server's `timeout.execution`: how long one
   Tavily tool call may run. Research needs the most time; OpenCode's own default is 12 hours, which does not stop a call
   that hangs.
-- **`allowUntestedHost`** (default `false`) starts the plugin outside `>=2.4.5 <2.6.0`. Leave it off: an untested host
+- **`allowUntestedHost`** (default `false`) starts the plugin outside `>=2.5.1 <2.7.0`. Leave it off: an untested host
   is refused with `HOST_UNTESTED` and a next step.
 
 A value outside the schema is `OPTIONS_INVALID` and setup stops before anything is registered.

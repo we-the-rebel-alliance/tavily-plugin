@@ -38,7 +38,7 @@ The tools are `tavily_tavily_search` for `default` and `tavily-<alias>_tavily_se
 | `PERMISSION_DENIED` | the access level or a rule refuses the call: under `read-only` every Tavily tool is off |
 | `INPUT_INVALID` | the tool's own schema was not met: Tavily's parameters are the contract |
 | `UNAVAILABLE` | the host could not answer: read `status` |
-| `HOST_UNTESTED` | OpenCode is outside `>=2.4.5 <2.6.0`: use a tested release, or set `allowUntestedHost` as a last resort |
+| `HOST_UNTESTED` | OpenCode is outside `>=2.5.1 <2.7.0`: use a tested release, or set `allowUntestedHost` as a last resort |
 | `OPTIONS_INVALID` | an option is outside its schema: setup stopped before anything registered |
 
 A Tavily tool has no `account` field; its alias is the server in its name. `ACCOUNT_REQUIRED` and `ACCOUNT_UNKNOWN` come

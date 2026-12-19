@@ -16,7 +16,7 @@ test("the package and the manifest share one name and version", () => {
   assert.equal(packageName, "@we-the-rebel-alliance/tavily-plugin")
   assert.equal(manifest.plugin.name, "tavily")
   assert.equal(packageName, `@we-the-rebel-alliance/${manifest.plugin.name}-plugin`)
-  assert.equal(version, "0.0.10")
+  assert.equal(version, "0.0.11")
   assert.equal(checkManifest(manifest).ok, true)
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })
@@ -25,9 +25,9 @@ test("the plugin is the tools-only connector: no sources, actions or bus events"
   assert.deepEqual(manifest.sources, [])
   assert.deepEqual(manifest.actions, [])
   assert.deepEqual(manifest.events, {})
+  assert.equal(hostInRange("2.6.4"), true)
   assert.equal(hostInRange("2.5.1"), true)
-  assert.equal(hostInRange("2.4.5"), true)
-  assert.deepEqual(manifest.plugin.host, { opencode: ">=2.4.5 <2.6.0", tested: ["2.5.1"] })
+  assert.deepEqual(manifest.plugin.host, { opencode: ">=2.5.1 <2.7.0", tested: ["2.6.4"] })
 })
 
 test("accounts are held by the vendor's MCP server, one empty profile per alias", () => {
