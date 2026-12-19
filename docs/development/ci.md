@@ -9,7 +9,7 @@ calls the reusable plugin release pinned to the commit that was reviewed; [Relea
 
 | Job | Runs | Proves |
 |---|---|---|
-| `plugin` | `reusable-plugin-ci.yml` on `boxd-public`, with `install: true` and `opencode-version: "2.5.1"` | lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the generated docs, the docs site build, actionlint and the OpenCode 2.5.1 install |
+| `plugin` | `reusable-plugin-ci.yml` on `boxd-public`, with `install: true` and `opencode-version: "2.6.4"` | lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the generated docs, the docs site build, actionlint and the OpenCode 2.6.4 install |
 | `pack` | `npm ci --ignore-scripts`, then `npm run test:pack` | the packed tarball carries the right files, and its `./server` entry loads as a plugin |
 | `brand` | `npm ci --ignore-scripts`, then `npm run check:brand` | no committed file names another product's brand, and the guard fails on a planted name |
 | `docs` | the pinned docs tools, `mkdocs build --strict`, then the built-site font check | every page the nav names exists, every link resolves, and the site carries its fonts without asking a font host |

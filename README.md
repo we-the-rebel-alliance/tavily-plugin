@@ -65,8 +65,8 @@ spends Tavily credits, and the plugin sets no spending limit.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm. The
   docs site is published separately to GitHub Pages from `master`.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.8.0, pinned in `package-lock.json` at commit
-  `97fdf34a7deb0aebacf364b94174312a9ed41eff`; OpenCode's `@opencode/plugin` 2.5.1 host API, accepted from 2.4.5 to
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.9.0, pinned in `package-lock.json` at commit
+  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`; OpenCode's `@opencode/plugin` 2.6.4 host API, accepted from 2.4.5 to
   below 2.6.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
   pin.
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
@@ -86,15 +86,15 @@ spends Tavily credits, and the plugin sets no spending limit.
   key.
 - **Untrusted by default.** Web content is data: the plugin never puts a tool result in `status`, and the skills repeat
   the rule for the model-facing path.
-- **A tested host range.** `>=2.4.5 <2.6.0`, checked before anything registers, with `HOST_UNTESTED` outside it.
+- **A tested host range.** `>=2.5.1 <2.7.0`, checked before anything registers, with `HOST_UNTESTED` outside it.
 - **One web search default.** `websearch` selects OpenCode's built-in Tavily provider when nothing earlier chose one.
 
 ## 30-second start
 
-OpenCode `>=2.4.5 <2.6.0`, and a Tavily account.
+OpenCode `>=2.5.1 <2.7.0`, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.10
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.11
 opencode
 ```
 

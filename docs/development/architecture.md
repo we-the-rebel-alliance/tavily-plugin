@@ -20,7 +20,7 @@ access rules inserted into every agent. This repository never calls `ctx.tool`, 
 ## The call path
 
 1. OpenCode loads `dist/index.js` through the package's `./server` export and calls `setup(ctx)`.
-2. `assertHost` refuses an OpenCode release outside `>=2.4.5 <2.6.0`, unless `allowUntestedHost` is set.
+2. `assertHost` refuses an OpenCode release outside `>=2.5.1 <2.7.0`, unless `allowUntestedHost` is set.
 3. The plugin's options are checked, and the skills are read from the package.
 4. `src/accounts.ts` adds one MCP server per alias through `ctx.mcp.transform`, named `tavily` or `tavily-<alias>`, at
    Tavily's URL, with its own OAuth and the configured `timeout.execution`.
@@ -40,7 +40,7 @@ reads of OpenCode's own MCP server list:
 - `probe` answers the server entry's name as OpenCode's connection identity, `mcp:tavily-<alias>`.
 
 There is no network client: Tavily's server owns every call, and the plugin never talks to the provider itself. The
-plugin keeps no cache and no credential. Each server config sets only the fields OpenCode 2.5.1's remote config
+plugin keeps no cache and no credential. Each server config sets only the fields OpenCode 2.6.4's remote config
 defines: `type`, `url`, `oauth` and `timeout.execution`. The server name (`tavily`, `tavily-work`, from the contract's
 `accountName`) is what tells aliases apart; that config has no display-title field.
 
