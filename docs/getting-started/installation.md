@@ -9,7 +9,7 @@
 ## Install a release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.11
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.12
 ```
 
 This release is `v0.0.10`; a later release pins its own tag. A Git install does not update by itself: remove the
