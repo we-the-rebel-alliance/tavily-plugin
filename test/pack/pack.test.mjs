@@ -17,6 +17,7 @@ const PACKAGE = "@we-the-rebel-alliance/tavily-plugin"
 
 const REQUIRED = [
   "package.json",
+  "presentation.v1.json",
   "README.md",
   "LICENSE",
   "NOTICE",
@@ -72,7 +73,7 @@ test("the package declares no runtime dependency and no lifecycle script", () =>
   }
   for (const name of LIFECYCLE) assert.equal(pkg.scripts?.[name], undefined, `package.json has no ${name} script`)
   assert.equal(pkg.exports["./server"], "./dist/index.js")
-  assert.deepEqual(pkg.files, ["dist", "skills", "assets", "README.md", "LICENSE", "NOTICE"])
+  assert.deepEqual(pkg.files, ["dist", "skills", "assets", "presentation.v1.json", "README.md", "LICENSE", "NOTICE"])
 })
 
 test("the packed server entry imports as a Plugin.define value, without running setup", () => {
