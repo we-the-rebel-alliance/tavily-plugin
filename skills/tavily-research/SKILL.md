@@ -40,6 +40,15 @@ of calls and credits, and wait again. Propose each further task in the same way.
 `input` (required), `model`, and optional `files`: up to 5 base64 `.txt`, `.md` or `.json` attachments, up to 80,000
 words in all, for context the person gives you.
 
+There are two ways to run it, and the choice follows `files`:
+
+- **`plan_research` then `commit_research`** takes the task text and the model only, no `files`. Preview the task, show
+  the credit cost, then commit the `planId` the preview answers. The plan carries text only, because a base64 file list of
+  up to 80,000 words exceeds the plan's 64 KiB limit.
+- **`tavily_research` directly** (pass-through, `tools.tavily.tavily_research` in Code Mode) when the person gives files:
+  its own schema takes `files`, and it runs the same task with the attachments. It still asks for permission first, but
+  that prompt is not a scope or cost confirmation, so propose it as above.
+
 ## The result
 
 The result is the report's text. Tavily's own server returns the report alone, citing its sources inside it; a `sources`

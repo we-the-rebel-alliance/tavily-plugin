@@ -14,12 +14,36 @@ they are `tools.tavily.tavily_search` and so on; as direct tools they are `tavil
 parameters are the contract. **Every call spends the person's Tavily credits.** OpenCode's own `webfetch` reads one
 known URL and does not call Tavily; its `websearch` tool is OpenCode's, not this plugin's.
 
+## Preview, then commit
+
+Prefer the plugin's own pairs when the person wants to see the cost before it is spent. Each is a `plan_*` method
+followed by the `commit_*` method that takes the `planId` the preview answers:
+
+| Call | Preview | Commit |
+| --- | --- | --- |
+| Search the web | `plan_search` | `commit_search` |
+| Read pages | `plan_extract` | `commit_extract` |
+| Map a site | `plan_map` | `commit_map` |
+| Crawl a site | `plan_crawl` | `commit_crawl` |
+| Run a research task | `plan_research` | `commit_research` |
+
+A preview writes nothing and calls neither Tavily nor its MCP server: it answers the exact call, the account it bills,
+what changes and the credit cost, and names the account whose credits it would spend. Show the person that cost, then
+commit the `planId` it answered. A commit runs Tavily's own tool with the parameters the person confirmed. A plan belongs
+to one alias and lives for fifteen minutes; plan again rather than reuse an id. Both methods ask the alias the same way:
+the `plan_*` method takes `account`, and the `commit_*` method takes only `planId`, because the register resolves its
+account from the stored plan. That `planId` is single use: a second commit of the same one answers the first result
+rather than a second billed call. A commit is still gated: under `act()` the host signs a grant for the exact `planId`
+and the register verifies it, and as a direct tool call under `access: "ask-changes"` it asks the person's permission
+first. The preview never asks, because it spends nothing.
+
 ## Which account
 
 The alias is the server, not an argument. `tavily_tavily_search` (or `tools.tavily.tavily_search` in Code Mode) is the
 `default` server; `tavily-work_tavily_search` (or `tools["tavily-work"].tavily_search`) is `work`. Never pass `account`
-to a Tavily tool: it has no such field. Only `tools.tavily.probe` takes `account`; with two aliases and none it is
-refused with `ACCOUNT_REQUIRED`, and an alias the plugin does not serve is `ACCOUNT_UNKNOWN`. `tools.tavily.status`
+to a Tavily tool: it has no such field. `tools.tavily.probe` and each `tools.tavily.plan_*` method take `account`: with
+two aliases and none they are refused with `ACCOUNT_REQUIRED`, and an alias the plugin does not serve is
+`ACCOUNT_UNKNOWN`. A `commit_*` method takes only `planId`, and its account is the plan's own. `tools.tavily.status`
 lists every alias and costs nothing. Never carry one alias's tool result or permission to another alias: each server has
 its own sign-in.
 
@@ -76,4 +100,6 @@ of it. Add no fixes of your own and do not search for config files; the next ste
   to sign in to that alias again; 429, wait and retry once; 432 or 433, the plan's limit, where a retry fails; 5xx,
   wait and retry once.
 - A page in `failed_results`, or a timeout: retry once at most, then try another source.
-- `ACCOUNT_REQUIRED`: pass the alias to `probe`. `ACCOUNT_UNKNOWN`: read status for the aliases that exist.
+- `ACCOUNT_REQUIRED`: pass the alias to `probe` or the `plan_*` method. `ACCOUNT_UNKNOWN`: read status for the aliases
+  that exist. `PLAN_INVALID` or `PLAN_USED`: plan the call again; the preview's `planId` is unknown, expired, belongs to
+  another action or alias, or was already committed.

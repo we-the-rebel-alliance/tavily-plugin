@@ -24,7 +24,7 @@ list means OpenCode could not answer, so nothing is known.
 
 ## The Tavily tools are absent
 
-Check that OpenCode is 2.5.1, or another release in the accepted range, that the plugin is installed, and that the
+Check that OpenCode is 2.6.4, or another release in the accepted range, that the plugin is installed, and that the
 alias's server is signed in.
 The tools are `tavily_tavily_search` for `default` and `tavily-<alias>_tavily_search` for another alias, or
 `tools.tavily.tavily_search` in Code Mode (`tools["tavily-work"].tavily_search` for `work`).
@@ -33,16 +33,20 @@ The tools are `tavily_tavily_search` for `default` and `tavily-<alias>_tavily_se
 
 | Code | Means and next step |
 |---|---|
-| `ACCOUNT_REQUIRED` | `probe` was called with two aliases and no account: pass `account` |
-| `ACCOUNT_UNKNOWN` | `probe` named an alias the plugin does not serve: use one the options declare |
-| `PERMISSION_DENIED` | the access level or a rule refuses the call: under `read-only` every Tavily tool is off |
+| `ACCOUNT_REQUIRED` | a `plan_*` method was called with two aliases and no account: pass `account` |
+| `ACCOUNT_UNKNOWN` | a `plan_*` method, or `probe`, named an alias the plugin does not serve: use one the options declare |
+| `PERMISSION_DENIED` | the access level, a rule or a declined ask refuses the call: under `read-only` every Tavily tool and every commit is off |
 | `INPUT_INVALID` | the tool's own schema was not met: Tavily's parameters are the contract |
+| `PLAN_INVALID` | the `planId` is unknown, expired, belongs to another action or alias, or its stored parameters changed: plan the call again |
+| `PLAN_USED` | the `planId` was already committed: plan the call again for a fresh one |
+| `GRANT_INVALID` | a host-signed commit grant is missing, expired, for another action or account, or already spent: preview again and use the fresh `planId` |
 | `UNAVAILABLE` | the host could not answer: read `status` |
 | `HOST_UNTESTED` | OpenCode is outside `>=2.5.1 <2.7.0`: use a tested release, or set `allowUntestedHost` as a last resort |
 | `OPTIONS_INVALID` | an option is outside its schema: setup stopped before anything registered |
 
 A Tavily tool has no `account` field; its alias is the server in its name. `ACCOUNT_REQUIRED` and `ACCOUNT_UNKNOWN` come
-from `probe` only.
+from `probe` and the five `plan_*` methods, which take an account; a `commit_*` method takes only `{ planId }`, and a
+commit that carries an `account` field is refused, because the plan already names the account.
 
 ## A call costs more than expected
 

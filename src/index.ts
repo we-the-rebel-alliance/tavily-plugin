@@ -2,15 +2,16 @@
  * The plugin's one entry: `Plugin.define({ id, setup })`, the host gate, the accounts, the skills, the web search
  * default, and one `register` call.
  *
- * `register` wires doors 1–3 from `handlers`, resolves accounts, generates the access rules and builds the bus writer.
+ * `register` wires every door from `handlers`, resolves accounts, generates the access rules and builds the bus writer.
  * This file never calls `ctx.tool`, `ctx.rpc` or `ctx.permission` itself.
  */
 import { Plugin } from "@opencode/plugin"
 import { createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { registerMcpAccounts } from "./accounts.ts"
+import { grantWiringFor } from "./grant.ts"
 import { handlersFor } from "./handlers/index.ts"
-import { manifest, version } from "./manifest.ts"
+import { manifest, packageName, version } from "./manifest.ts"
 import { pluginOptions } from "./options.ts"
 import { readSkills, registerSkills } from "./skills.ts"
 import { applyWebsearchDefault } from "./websearch.ts"
@@ -41,11 +42,17 @@ export default Plugin.define({
       hostVersion: context.app.version,
       options,
       mcp: context.mcp,
+      tool: context.tool,
       integration: context.integration,
       accountProblems: accounts.problems,
       accountEvents,
     })
-    const registration = await register(context, manifest, handlers, { telemetry: { version } })
+    const grant = grantWiringFor(context, packageName)
+    const registration = await register(context, manifest, handlers, {
+      // A commit that carries a host-signed grant is verified here; a commit from a person's ask needs no key.
+      ...(grant === undefined ? {} : { grant }),
+      telemetry: { version },
+    })
 
     const stops: (() => Promise<void>)[] = [() => accounts.dispose()]
     try {

@@ -29,10 +29,15 @@ a server of your own.
 
 ## Picking an account
 
-Only `probe` takes an account: pass `account: "<alias>"` to read that alias's OpenCode connection. With two aliases and
+`probe` takes an account: pass `account: "<alias>"` to read that alias's OpenCode connection. With two aliases and
 none, `probe` is refused with `ACCOUNT_REQUIRED`, whose next step lists the aliases; an alias the plugin does not serve
 is `ACCOUNT_UNKNOWN`. `status` takes no account, and neither do Tavily's tools: their alias is the MCP server
 (`tavily-work_tavily_search`, or `tools["tavily-work"].tavily_search` in Code Mode).
+
+Each of the five `plan_*` methods takes `account`: the preview names the account whose credits it would spend and who
+it reaches. A `commit_*` method takes only `{ planId }`, so its account is the plan's own, resolved by the register from
+the alias the preview recorded; a commit that carries an `account` field is refused, because the plan already names the
+account. A plan made for one alias is `PLAN_INVALID` under another, and a commit refused that way never reaches Tavily.
 
 ## Status and account listing
 

@@ -6,9 +6,10 @@ Tavily's web tools in OpenCode: search, page reading, site maps, crawls and cite
 
 Tavily's hosted MCP server gives OpenCode five web tools, and this plugin connects them on
 [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract). It registers one MCP server per account
-alias, so a person can keep a work Tavily account and a personal one apart, and adds two reads of its own: `status`
-reports every alias and one next step, and `probe` reports the owner of one alias. It has no sources, no actions and no
-bus events, and it writes nothing.
+alias, so a person can keep a work Tavily account and a personal one apart. It adds two reads of its own (`status`
+reports every alias and one next step, and `probe` reports the owner of one alias) and five typed spend actions
+(`tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research`), each previewed with its credit
+cost and then committed. It has no sources and no bus events.
 
 It is for a person who asks an agent about the live web, and for the teams whose agents search, read and research with a
 Tavily plan. Tavily's server owns the tools and the sign-in; OpenCode holds the OAuth. Every tool call spends Tavily
@@ -52,4 +53,6 @@ Tavily tool call runs on that server, not in the plugin. The plugin holds no cre
 - **Not a search engine of its own.** Tavily's server answers every call and bills it. The plugin adds no index and no
   cache.
 - **Not a second account.** It stores no API key and reads no environment variable. OpenCode holds each alias's OAuth.
-- **Not a writer.** It has no source, no action and no bus event, so it creates no cursor, no preview and no feed.
+- **Not a writer of any other kind.** It has no source and no bus event, so it creates no cursor and no feed. Its five
+  spend actions change nothing a source could show: each one runs a Tavily call whose only effect is the credits it
+  spends, and each is previewed before it is committed.
