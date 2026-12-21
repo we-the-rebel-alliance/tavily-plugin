@@ -13874,12 +13874,12 @@ var stringProcessor = (schema, ctx, _json, _params) => {
   if (contentEncoding)
     json2.contentEncoding = contentEncoding;
   if (patterns && patterns.size > 0) {
-    const patternList = [...patterns].map(exactPattern);
-    if (patternList.length === 1)
-      json2.pattern = patternList[0].source;
-    else if (patternList.length > 1) {
+    const patternList2 = [...patterns].map(exactPattern);
+    if (patternList2.length === 1)
+      json2.pattern = patternList2[0].source;
+    else if (patternList2.length > 1) {
       json2.allOf = [
-        ...patternList.map((regex) => ({
+        ...patternList2.map((regex) => ({
           ...ctx.target === "draft-07" || ctx.target === "draft-04" || ctx.target === "openapi-3.0" ? { type: "string" } : {},
           pattern: regex.source
         }))
@@ -23490,6 +23490,72 @@ async function registerMcpAccounts(context, manifest2, options, settings, hooks 
   };
 }
 
+// src/grant.ts
+import { createPublicKey as createPublicKey2 } from "node:crypto";
+var PREFIX = "grant:jti:";
+var KID2 = /^[A-Za-z0-9._:-]{1,64}$/u;
+var PRIVATE_PEM2 = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/u;
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function publicKeyOf(value) {
+  if (typeof value === "string") {
+    if (PRIVATE_PEM2.test(value)) return void 0;
+    try {
+      const key = createPublicKey2(value);
+      return key.type === "public" && key.asymmetricKeyType === "ed25519" ? key : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  if (isRecord(value) && value["kty"] === "OKP" && value["crv"] === "Ed25519" && typeof value["x"] === "string" && value["d"] === void 0) {
+    try {
+      const key = createPublicKey2({ key: { kty: "OKP", crv: "Ed25519", x: value["x"] }, format: "jwk" });
+      return key.type === "public" && key.asymmetricKeyType === "ed25519" ? key : void 0;
+    } catch {
+      return void 0;
+    }
+  }
+  return void 0;
+}
+function keysOf(value) {
+  if (!isRecord(value) || typeof value["kid"] !== "string" || !KID2.test(value["kid"])) return void 0;
+  const key = value["jwk"] !== void 0 ? publicKeyOf(value["jwk"]) : publicKeyOf(value["publicKey"]);
+  if (key === void 0) return void 0;
+  const revoked = Array.isArray(value["revoked"]) && value["revoked"].every((item2) => typeof item2 === "string") ? [...value["revoked"]] : void 0;
+  return { keys: { [value["kid"]]: key }, ...revoked === void 0 ? {} : { revoked } };
+}
+function hostKeys() {
+  const globals = globalThis;
+  return keysOf(globals[/* @__PURE__ */ Symbol.for("metal.action-key")] ?? globals[/* @__PURE__ */ Symbol.for("opencode.action-key")]);
+}
+function createGrantStore(storage) {
+  const inFlight = /* @__PURE__ */ new Set();
+  return {
+    async consume(claims) {
+      if (storage === void 0) throw new Error("GRANT_STORE_UNAVAILABLE: the host storage is not available for action grant tracking.");
+      const key = `${PREFIX}${claims.jti}`;
+      if (inFlight.has(key)) return false;
+      inFlight.add(key);
+      try {
+        if (await storage.get(key) !== void 0) return false;
+        await storage.set(key, { act: claims.act, digest: claims.digest, exp: claims.exp, cfm: claims.cfm === true });
+        return true;
+      } finally {
+        inFlight.delete(key);
+      }
+    }
+  };
+}
+function grantWiringFor(context, audience, now) {
+  const keys = hostKeys();
+  if (keys === void 0) return void 0;
+  return {
+    keys,
+    audience,
+    store: createGrantStore(context.storage),
+    ...now === void 0 ? {} : { now }
+  };
+}
+
 // src/handlers/shared.ts
 var EMPTY = { type: "object", properties: {}, additionalProperties: false };
 var PROBE_OUTPUT = {
@@ -23565,15 +23631,24 @@ function accountsHandler(runtime) {
 }
 
 // src/provider/tools.ts
-var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function textOf2(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.flatMap((part) => isRecord(part) && part["type"] === "text" && typeof part["text"] === "string" ? [part["text"]] : []).join("\n");
+  return content.flatMap((part) => isRecord2(part) && part["type"] === "text" && typeof part["text"] === "string" ? [part["text"]] : []).join("\n");
 }
 function lineOf(error2) {
   const text3 = error2 instanceof Error ? error2.message : String(error2);
   return redactReason(text3.split("\n", 1)[0] ?? "no message");
+}
+var PERMISSION_DENIALS = /* @__PURE__ */ new Set(["Permission.BlockedError", "Permission.DeclinedError", "Permission.CorrectedError"]);
+function isPermissionDenial(error2, line) {
+  if (typeof error2 === "object" && error2 !== null) {
+    const held = error2;
+    const tags = [held._tag, held.code, held.data?.code];
+    if (tags.some((tag) => typeof tag === "string" && (PERMISSION_DENIALS.has(tag) || tag === "PERMISSION_DENIED"))) return true;
+  }
+  return [...PERMISSION_DENIALS].some((tag) => line.startsWith(tag));
 }
 function contextOf(call) {
   return {
@@ -23619,6 +23694,9 @@ async function callTavilyTool(host2, mcp, plugin2, alias, tool, input, call) {
       throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} was cancelled before it answered`, "Plan the call again when you are ready to spend the credits."));
     }
     const line = lineOf(error2);
+    if (isPermissionDenial(error2, line)) {
+      throw new RegisterError(declined(`Tavily's ${tool} was not run: the session's rules refused it (${line})`));
+    }
     if (/\b(?:401|403)\b|authori[sz]|forbidden|sign.?in/i.test(line)) {
       throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan the call."));
     }
@@ -23639,9 +23717,18 @@ var REACH_ID_MAX = 320;
 var REACH_LABEL_MAX = 200;
 var URL_MAX = 2048;
 var URLS_MAX = 20;
+var URLS_BYTES_MAX = 2e4;
+var PLAN_SAFE_BYTES = 32e3;
 var DOMAIN2 = "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$";
 var DATE = "^\\d{4}-\\d{2}-\\d{2}$";
-var isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function hasControl(text3) {
+  for (const character of text3) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var invalid = (what, next) => new RegisterError(refusal("INPUT_INVALID", what, next));
 var planInvalid = (what, next) => new RegisterError(refusal("PLAN_INVALID", what, next));
 function clip(text3, max) {
@@ -23697,11 +23784,20 @@ function httpsUrl2(value, key) {
   if (url2.protocol !== "https:") throw invalid(`${key} is not an https address`, `Pass ${key} as an https address; Tavily reads a page over TLS only.`);
   if (url2.hostname === "") throw invalid(`${key} names no host`, `Pass ${key} as an https address with a host, such as https://docs.example.com/guide.`);
   if (url2.username !== "" || url2.password !== "") throw invalid(`${key} carries a sign-in`, `Pass ${key} without a user name or password in the address.`);
+  if (byteLength(trimmed) > URL_MAX) throw invalid(`${key} is ${byteLength(trimmed)} bytes when encoded, over ${URL_MAX}`, `Shorten ${key} to ${URL_MAX} bytes or fewer.`);
   return trimmed;
+}
+function byteLength(value) {
+  return new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value) ?? "").length;
 }
 function domainOf(value, key) {
   const trimmed = stringOf(value, key, 200).toLowerCase();
   if (!new RegExp(DOMAIN2).test(trimmed)) throw invalid(`${key} is not a domain`, `Pass ${key} as a full domain such as en.wikipedia.org, not a suffix such as edu.`);
+  return trimmed;
+}
+function patternOf(value, key) {
+  const trimmed = stringOf(value, key, 200);
+  if (hasControl(trimmed)) throw invalid(`${key} carries a control character`, `Pass ${key} as one regular expression without control characters.`);
   return trimmed;
 }
 function stringList(input, key, max, each) {
@@ -23715,6 +23811,10 @@ function stringList(input, key, max, each) {
 function domainList(input, key, max) {
   const list2 = stringList(input, key, max, 200);
   return list2?.map((value) => domainOf(value, key));
+}
+function patternList(input, key, max) {
+  const list2 = stringList(input, key, max, 200);
+  return list2?.map((value) => patternOf(value, key));
 }
 function dateOf(value, key) {
   const trimmed = stringOf(value, key, 10);
@@ -23746,8 +23846,8 @@ var SEARCH_INPUT = {
     include_images: { type: "boolean", title: "Images", description: "Ask for a list of query-related images in the answer." },
     include_image_descriptions: { type: "boolean", title: "Image descriptions", description: "Ask for image descriptions beside the images." },
     include_raw_content: { type: "boolean", title: "Raw content", description: "Ask for each result's parsed page content. A whole page can make the answer too large to read." },
-    include_domains: { type: "array", title: "Only these domains", maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN2 }, description: "Keep results to these domains, as full domains such as en.wikipedia.org." },
-    exclude_domains: { type: "array", title: "Not these domains", maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN2 }, description: "Leave these domains out of the results." },
+    include_domains: { type: "array", title: "Only these domains", minItems: 1, maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN2 }, description: "Keep results to these domains, as full domains such as en.wikipedia.org." },
+    exclude_domains: { type: "array", title: "Not these domains", minItems: 1, maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN2 }, description: "Leave these domains out of the results." },
     country: { type: "string", title: "Country", minLength: 1, maxLength: 60, description: "Boost results from one country, by full name such as Germany. Supported only when the topic is general." },
     include_favicon: { type: "boolean", title: "Favicons", description: "Ask for each result's favicon address." },
     start_date: { type: "string", title: "Published on or after", pattern: DATE, description: "Keep results published on or after this day, in YYYY-MM-DD form." },
@@ -23828,6 +23928,9 @@ function extractCall(input) {
   if (urls === void 0) throw invalid("urls is missing", `Pass urls as a list of 1 to ${URLS_MAX} https addresses.`);
   const pages = urls.map((url2) => httpsUrl2(url2, "urls"));
   if (new Set(pages).size !== pages.length) throw invalid("urls repeats a page", "Pass each page once; Tavily would read it twice and bill it twice.");
+  if (byteLength(pages) > URLS_BYTES_MAX) {
+    throw invalid(`urls is ${byteLength(pages)} bytes of JSON, over ${URLS_BYTES_MAX}`, `Read fewer or shorter pages, so the list takes ${URLS_BYTES_MAX} bytes or fewer.`);
+  }
   const depth = optionalOneOf(input, "extract_depth", EXTRACT_DEPTHS);
   const images = optionalBoolean(input, "include_images");
   const format = optionalOneOf(input, "format", FORMATS);
@@ -23850,8 +23953,8 @@ var SITE_PROPERTIES = {
   max_breadth: { type: "integer", title: "Breadth", minimum: 1, maximum: 500, description: "How many links to follow per level of the tree." },
   limit: { type: "integer", title: "Limit", minimum: 1, maximum: 500, description: "How many links to process before stopping." },
   instructions: { type: "string", title: "Instructions", minLength: 1, maxLength: 2e3, description: "Natural language instructions on which pages to return." },
-  select_paths: { type: "array", title: "Only these paths", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 }, description: "Regular expressions on the path, such as /docs/.*" },
-  select_domains: { type: "array", title: "Only these domains", maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN2 }, description: "Keep the walk to these domains, as full domains such as docs.example.com." },
+  select_paths: { type: "array", title: "Only these paths", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 }, description: "Regular expressions on the path, such as /docs/.*" },
+  select_domains: { type: "array", title: "Only these domains", minItems: 1, maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200 }, description: "Regular expressions on the domain, such as ^docs.example.com$. Tavily matches them as patterns, not as bare hostnames." },
   allow_external: { type: "boolean", title: "External links", description: "Return links that leave the starting address's own site." },
   include_usage: { type: "boolean", title: "Credit usage", description: "Ask Tavily to report the credits the call used." }
 };
@@ -23873,8 +23976,8 @@ function siteCall(input) {
   const breadth = optionalInteger(input, "max_breadth", 1, 500);
   const limit = optionalInteger(input, "limit", 1, 500);
   const instructions = optionalString(input, "instructions", 2e3);
-  const paths = stringList(input, "select_paths", 20, 200);
-  const domains = domainList(input, "select_domains", 20);
+  const paths = patternList(input, "select_paths", 20);
+  const domains = patternList(input, "select_domains", 20);
   const external = optionalBoolean(input, "allow_external");
   const usage = optionalBoolean(input, "include_usage");
   return {
@@ -23912,7 +24015,13 @@ function crawlCall(input) {
 var RESEARCH_INPUT = {
   type: "object",
   properties: {
-    input: { type: "string", title: "Research task", minLength: 1, maxLength: 2e3, description: "A complete description of the research task: the question, the subtopics and what a good answer holds." },
+    input: {
+      type: "string",
+      title: "Research task",
+      minLength: 1,
+      maxLength: 2e3,
+      description: "A complete description of the research task: the question, the subtopics and what a good answer holds. A plan carries text only; a base64 file list of up to 80,000 words exceeds the plan limit, so run tavily_research directly for files."
+    },
     model: { type: "string", title: "Depth", enum: [...RESEARCH_MODELS], description: "mini for a narrow task with few subtopics, pro for a broad task with many, auto to let Tavily choose at its own cost." }
   },
   required: ["input"],
@@ -24085,17 +24194,18 @@ function sameJson(left, right) {
 }
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (isRecord2(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+  if (isRecord3(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
 function storedPlan(call, method, tool) {
-  const plan = isRecord2(call.plan) ? call.plan : {};
-  const output = isRecord2(plan["output"]) ? plan["output"] : {};
+  const plan = isRecord3(call.plan) ? call.plan : {};
+  const output = isRecord3(plan["output"]) ? plan["output"] : {};
   if (plan["method"] !== method) throw planInvalid(`the stored plan is not the one ${method} answered`, "Plan the call again, then commit the new planId.");
+  if (plan["trust"] !== "untrusted") throw planInvalid("the stored plan carries no trust mark", "Plan the call again, then commit the new planId.");
   if (output["account"] !== call.account) throw planInvalid("the stored plan was made for another account", "Plan the call again for this account, then commit the new planId.");
   if (output["tool"] !== tool) throw planInvalid(`the stored plan is not a ${tool} call`, "Plan the call again, then commit the new planId.");
-  if (output["trust"] !== "untrusted") throw planInvalid("the stored plan carries no trust mark", "Plan the call again, then commit the new planId.");
-  const stored = isRecord2(output["input"]) ? output["input"] : {};
+  if (output["trust"] !== "untrusted") throw planInvalid("the stored plan's output carries no trust mark", "Plan the call again, then commit the new planId.");
+  const stored = isRecord3(output["input"]) ? output["input"] : {};
   let rebuilt;
   try {
     rebuilt = VENDOR[tool].call(stored);
@@ -24108,7 +24218,7 @@ function storedPlan(call, method, tool) {
     throw planInvalid(`the stored plan does not name 1 to ${REACH_MAX} parties`, "Plan the call again, then commit the new planId.");
   }
   for (const party of reaches) {
-    if (!isRecord2(party) || typeof party["id"] !== "string" || party["id"] === "" || party["id"].length > REACH_ID_MAX) {
+    if (!isRecord3(party) || typeof party["id"] !== "string" || party["id"] === "" || party["id"].length > REACH_ID_MAX) {
       throw planInvalid("a party the stored plan names is not usable", "Plan the call again, then commit the new planId.");
     }
     if (party["label"] !== void 0 && (typeof party["label"] !== "string" || party["label"].length > REACH_LABEL_MAX)) {
@@ -24135,11 +24245,11 @@ function parseJson(text3) {
   }
 }
 function refuseFailure(tool, output, text3) {
-  const body = isRecord2(output) ? output : parseJson(text3);
-  const message2 = isRecord2(body) && typeof body["error"] === "string" ? body["error"] : text3.trim().startsWith("Research Error:") ? text3.trim() : void 0;
+  const body = isRecord3(output) ? output : parseJson(text3);
+  const message2 = failureMessage(body, output, text3);
   if (message2 === void 0) return;
-  const status = isRecord2(body) && typeof body["status"] === "number" ? body["status"] : void 0;
-  const line = clip(message2, 120);
+  const status = isRecord3(body) && typeof body["status"] === "number" ? body["status"] : void 0;
+  const line = redactReason(clip(message2, 120));
   if (status === 401 || status === 403) {
     throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan the call."));
   }
@@ -24149,13 +24259,25 @@ function refuseFailure(tool, output, text3) {
   }
   throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} answered a failure: ${line}`, "Try again; if it keeps failing, read the plugin's status."));
 }
+function failureMessage(body, output, text3) {
+  if (isRecord3(body) && typeof body["error"] === "string") return body["error"];
+  for (const candidate of [typeof output === "string" ? output : void 0, text3]) {
+    const trimmed = candidate?.trim();
+    if (trimmed?.startsWith("Research Error:")) return trimmed;
+  }
+  return void 0;
+}
 function planHandler(action2) {
   return {
     description: action2.description,
     input: VENDOR[action2.tool].input,
     output: planSchema(PREVIEW_OUTPUT),
     async run(input, call) {
-      return previewOf(action2.commit, call.account, draftOf(action2.tool, input));
+      const preview = previewOf(action2.commit, call.account, draftOf(action2.tool, input));
+      if (byteLength(preview) > PLAN_SAFE_BYTES) {
+        throw invalid(`the plan would be ${byteLength(preview)} bytes of JSON, over ${PLAN_SAFE_BYTES}`, `Give shorter values, so the whole plan takes ${PLAN_SAFE_BYTES} bytes or fewer.`);
+      }
+      return preview;
     }
   };
 }
@@ -24433,7 +24555,12 @@ var src_default = Plugin.define({
       accountProblems: accounts.problems,
       accountEvents
     });
-    const registration = await register(context, manifest, handlers, { telemetry: { version: version2 } });
+    const grant = grantWiringFor(context, packageName);
+    const registration = await register(context, manifest, handlers, {
+      // A commit that carries a host-signed grant is verified here; a commit from a person's ask needs no key.
+      ...grant === void 0 ? {} : { grant },
+      telemetry: { version: version2 }
+    });
     const stops = [() => accounts.dispose()];
     try {
       const skillsRegistration = await registerSkills(context, skills);

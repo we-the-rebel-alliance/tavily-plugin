@@ -11,7 +11,7 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
+import { declined, refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { findServer, serverEntries, serverName, signalFor, type ServerEntry, type ServerList } from "./client.ts"
 
 /** The host's tool list, which is where OpenCode's executors for the alias's MCP server are. */
@@ -49,6 +49,26 @@ function textOf(content: unknown): string {
 function lineOf(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
   return redactReason(text.split("\n", 1)[0] ?? "no message")
+}
+
+/** The error tag OpenCode's own permission gate throws when it blocks, declines or corrects a call. */
+const PERMISSION_DENIALS = new Set(["Permission.BlockedError", "Permission.DeclinedError", "Permission.CorrectedError"])
+
+/**
+ * Whether an error is the host's own permission refusal.
+ *
+ * OpenCode's permission gate throws a tagged error rather than a message, so a blocked or declined inner tool is a
+ * person's decision, not a failure of Tavily's server. It keeps `PERMISSION_DENIED`: a caller must not retry it as
+ * if the server were down. Only the host's own tags count, so a vendor message that happens to say "denied" stays a
+ * vendor failure.
+ */
+function isPermissionDenial(error: unknown, line: string): boolean {
+  if (typeof error === "object" && error !== null) {
+    const held = error as { readonly _tag?: unknown; readonly code?: unknown; readonly data?: { readonly code?: unknown } }
+    const tags = [held._tag, held.code, held.data?.code]
+    if (tags.some((tag) => typeof tag === "string" && (PERMISSION_DENIALS.has(tag) || tag === "PERMISSION_DENIED"))) return true
+  }
+  return [...PERMISSION_DENIALS].some((tag) => line.startsWith(tag))
 }
 
 /** The executor context OpenCode's MCP tool expects, from the method call that is running. */
@@ -116,6 +136,9 @@ export async function callTavilyTool(
       throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} was cancelled before it answered`, "Plan the call again when you are ready to spend the credits."))
     }
     const line = lineOf(error)
+    if (isPermissionDenial(error, line)) {
+      throw new RegisterError(declined(`Tavily's ${tool} was not run: the session's rules refused it (${line})`))
+    }
     if (/\b(?:401|403)\b|authori[sz]|forbidden|sign.?in/i.test(line)) {
       throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan the call."))
     }

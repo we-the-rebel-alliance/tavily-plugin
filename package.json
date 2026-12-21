@@ -142,7 +142,7 @@
       },
       "commit_search": {
         "class": "write",
-        "accounts": "optional",
+        "accounts": "none",
         "operations": [
           "tavily_search"
         ],
@@ -155,7 +155,7 @@
       },
       "commit_extract": {
         "class": "write",
-        "accounts": "optional",
+        "accounts": "none",
         "operations": [
           "tavily_extract"
         ],
@@ -168,7 +168,7 @@
       },
       "commit_map": {
         "class": "write",
-        "accounts": "optional",
+        "accounts": "none",
         "operations": [
           "tavily_map"
         ],
@@ -181,7 +181,7 @@
       },
       "commit_crawl": {
         "class": "write",
-        "accounts": "optional",
+        "accounts": "none",
         "operations": [
           "tavily_crawl"
         ],
@@ -194,7 +194,7 @@
       },
       "commit_research": {
         "class": "write",
-        "accounts": "optional",
+        "accounts": "none",
         "operations": [
           "tavily_research"
         ],
@@ -329,7 +329,8 @@
                 "maxLength": 200,
                 "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$"
               },
-              "description": "Keep results to these domains, as full domains such as en.wikipedia.org."
+              "description": "Keep results to these domains, as full domains such as en.wikipedia.org.",
+              "minItems": 1
             },
             "exclude_domains": {
               "type": "array",
@@ -341,7 +342,8 @@
                 "maxLength": 200,
                 "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$"
               },
-              "description": "Leave these domains out of the results."
+              "description": "Leave these domains out of the results.",
+              "minItems": 1
             },
             "country": {
               "type": "string",
@@ -584,7 +586,8 @@
                 "minLength": 1,
                 "maxLength": 200
               },
-              "description": "Regular expressions on the path, such as /docs/.*"
+              "description": "Regular expressions on the path, such as /docs/.*",
+              "minItems": 1
             },
             "select_domains": {
               "type": "array",
@@ -593,10 +596,10 @@
               "items": {
                 "type": "string",
                 "minLength": 3,
-                "maxLength": 200,
-                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$"
+                "maxLength": 200
               },
-              "description": "Keep the walk to these domains, as full domains such as docs.example.com."
+              "description": "Regular expressions on the domain, such as ^docs.example.com$. Tavily matches them as patterns, not as bare hostnames.",
+              "minItems": 1
             },
             "allow_external": {
               "type": "boolean",
@@ -705,7 +708,8 @@
                 "minLength": 1,
                 "maxLength": 200
               },
-              "description": "Regular expressions on the path, such as /docs/.*"
+              "description": "Regular expressions on the path, such as /docs/.*",
+              "minItems": 1
             },
             "select_domains": {
               "type": "array",
@@ -714,10 +718,10 @@
               "items": {
                 "type": "string",
                 "minLength": 3,
-                "maxLength": 200,
-                "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$"
+                "maxLength": 200
               },
-              "description": "Keep the walk to these domains, as full domains such as docs.example.com."
+              "description": "Regular expressions on the domain, such as ^docs.example.com$. Tavily matches them as patterns, not as bare hostnames.",
+              "minItems": 1
             },
             "allow_external": {
               "type": "boolean",
@@ -817,7 +821,7 @@
               "title": "Research task",
               "minLength": 1,
               "maxLength": 2000,
-              "description": "A complete description of the research task: the question, the subtopics and what a good answer holds."
+              "description": "A complete description of the research task: the question, the subtopics and what a good answer holds. A plan carries text only; a base64 file list of up to 80,000 words exceeds the plan limit, so run tavily_research directly for files."
             },
             "model": {
               "type": "string",

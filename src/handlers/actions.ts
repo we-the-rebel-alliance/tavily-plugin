@@ -16,6 +16,7 @@
  *
  * The effect is `spend`: every one of these calls uses credits from the signed-in alias, and the plugin sets no limit.
  */
+import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { COMMIT_INPUT, type MethodCall, type MethodHandler, refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ServerList } from "../provider/client.ts"
@@ -35,11 +36,25 @@ const REACH_LABEL_MAX = 200
 /** The most characters a URL may take, and the most URLs one extract may read. */
 const URL_MAX = 2048
 const URLS_MAX = 20
+/** The most bytes one extract's `urls` may take as JSON, and the most bytes a whole plan answer may take. */
+const URLS_BYTES_MAX = 20_000
+// A plan is written once into the register's store and answered once to the caller, so its own JSON must stay under
+// half of the register's 64 KiB limit: two copies then always stay inside it, whatever the input's characters cost.
+const PLAN_SAFE_BYTES = 32_000
 
 /** A domain as Tavily takes one: at least two labels, such as `en.wikipedia.org`, never a suffix such as `edu`. */
 const DOMAIN = "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$"
 /** A date Tavily takes: whole days, so a start and an end compare as text. */
 const DATE = "^\\d{4}-\\d{2}-\\d{2}$"
+
+/** Whether a string carries a control character, which no pattern Tavily matches with may have. */
+function hasControl(text: string): boolean {
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -121,13 +136,30 @@ function httpsUrl(value: unknown, key: string): string {
   if (url.protocol !== "https:") throw invalid(`${key} is not an https address`, `Pass ${key} as an https address; Tavily reads a page over TLS only.`)
   if (url.hostname === "") throw invalid(`${key} names no host`, `Pass ${key} as an https address with a host, such as https://docs.example.com/guide.`)
   if (url.username !== "" || url.password !== "") throw invalid(`${key} carries a sign-in`, `Pass ${key} without a user name or password in the address.`)
+  // Characters and encoded bytes are both bounded: a plan stores two copies of the address, and a multibyte address
+  // must stay well inside the register's 64 KiB plan limit.
+  if (byteLength(trimmed) > URL_MAX) throw invalid(`${key} is ${byteLength(trimmed)} bytes when encoded, over ${URL_MAX}`, `Shorten ${key} to ${URL_MAX} bytes or fewer.`)
   return trimmed
+}
+
+/** The UTF-8 bytes one value takes as JSON, which is what the register counts against its plan limit. */
+function byteLength(value: unknown): number {
+  return new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value) ?? "").length
 }
 
 /** One domain Tavily takes: at least two labels, such as `en.wikipedia.org`. */
 function domainOf(value: unknown, key: string): string {
   const trimmed = stringOf(value, key, 200).toLowerCase()
   if (!new RegExp(DOMAIN).test(trimmed)) throw invalid(`${key} is not a domain`, `Pass ${key} as a full domain such as en.wikipedia.org, not a suffix such as edu.`)
+  return trimmed
+}
+
+/** One regular expression Tavily matches with, such as `^docs\.example\.com$`, with no control character. */
+function patternOf(value: unknown, key: string): string {
+  const trimmed = stringOf(value, key, 200)
+  // Tavily compiles the pattern in its own engine, so this checks what a plan must carry, not whether this runtime's
+  // RegExp happens to accept the same syntax (an inline flag, for instance, is valid there and not here).
+  if (hasControl(trimmed)) throw invalid(`${key} carries a control character`, `Pass ${key} as one regular expression without control characters.`)
   return trimmed
 }
 
@@ -145,6 +177,12 @@ function stringList(input: Readonly<Record<string, unknown>>, key: string, max: 
 function domainList(input: Readonly<Record<string, unknown>>, key: string, max: number): string[] | undefined {
   const list = stringList(input, key, max, 200)
   return list?.map((value) => domainOf(value, key))
+}
+
+/** An optional list of regular expressions, as `select_paths` and `select_domains` take them. */
+function patternList(input: Readonly<Record<string, unknown>>, key: string, max: number): string[] | undefined {
+  const list = stringList(input, key, max, 200)
+  return list?.map((value) => patternOf(value, key))
 }
 
 /** One date in Tavily's `YYYY-MM-DD` form, or a refusal naming it. */
@@ -185,8 +223,8 @@ const SEARCH_INPUT: JsonSchema = {
     include_images: { type: "boolean", title: "Images", description: "Ask for a list of query-related images in the answer." },
     include_image_descriptions: { type: "boolean", title: "Image descriptions", description: "Ask for image descriptions beside the images." },
     include_raw_content: { type: "boolean", title: "Raw content", description: "Ask for each result's parsed page content. A whole page can make the answer too large to read." },
-    include_domains: { type: "array", title: "Only these domains", maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN }, description: "Keep results to these domains, as full domains such as en.wikipedia.org." },
-    exclude_domains: { type: "array", title: "Not these domains", maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN }, description: "Leave these domains out of the results." },
+    include_domains: { type: "array", title: "Only these domains", minItems: 1, maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN }, description: "Keep results to these domains, as full domains such as en.wikipedia.org." },
+    exclude_domains: { type: "array", title: "Not these domains", minItems: 1, maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN }, description: "Leave these domains out of the results." },
     country: { type: "string", title: "Country", minLength: 1, maxLength: 60, description: "Boost results from one country, by full name such as Germany. Supported only when the topic is general." },
     include_favicon: { type: "boolean", title: "Favicons", description: "Ask for each result's favicon address." },
     start_date: { type: "string", title: "Published on or after", pattern: DATE, description: "Keep results published on or after this day, in YYYY-MM-DD form." },
@@ -273,6 +311,9 @@ function extractCall(input: Readonly<Record<string, unknown>>): Record<string, u
   if (urls === undefined) throw invalid("urls is missing", `Pass urls as a list of 1 to ${URLS_MAX} https addresses.`)
   const pages = urls.map((url) => httpsUrl(url, "urls"))
   if (new Set(pages).size !== pages.length) throw invalid("urls repeats a page", "Pass each page once; Tavily would read it twice and bill it twice.")
+  if (byteLength(pages) > URLS_BYTES_MAX) {
+    throw invalid(`urls is ${byteLength(pages)} bytes of JSON, over ${URLS_BYTES_MAX}`, `Read fewer or shorter pages, so the list takes ${URLS_BYTES_MAX} bytes or fewer.`)
+  }
   const depth = optionalOneOf(input, "extract_depth", EXTRACT_DEPTHS)
   const images = optionalBoolean(input, "include_images")
   const format = optionalOneOf(input, "format", FORMATS)
@@ -297,8 +338,8 @@ const SITE_PROPERTIES = {
   max_breadth: { type: "integer", title: "Breadth", minimum: 1, maximum: 500, description: "How many links to follow per level of the tree." },
   limit: { type: "integer", title: "Limit", minimum: 1, maximum: 500, description: "How many links to process before stopping." },
   instructions: { type: "string", title: "Instructions", minLength: 1, maxLength: 2000, description: "Natural language instructions on which pages to return." },
-  select_paths: { type: "array", title: "Only these paths", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 }, description: "Regular expressions on the path, such as /docs/.*" },
-  select_domains: { type: "array", title: "Only these domains", maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200, pattern: DOMAIN }, description: "Keep the walk to these domains, as full domains such as docs.example.com." },
+  select_paths: { type: "array", title: "Only these paths", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 }, description: "Regular expressions on the path, such as /docs/.*" },
+  select_domains: { type: "array", title: "Only these domains", minItems: 1, maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200 }, description: "Regular expressions on the domain, such as ^docs.example.com$. Tavily matches them as patterns, not as bare hostnames." },
   allow_external: { type: "boolean", title: "External links", description: "Return links that leave the starting address's own site." },
   include_usage: { type: "boolean", title: "Credit usage", description: "Ask Tavily to report the credits the call used." },
 } as const
@@ -326,8 +367,8 @@ function siteCall(input: Readonly<Record<string, unknown>>): Record<string, unkn
   const breadth = optionalInteger(input, "max_breadth", 1, 500)
   const limit = optionalInteger(input, "limit", 1, 500)
   const instructions = optionalString(input, "instructions", 2000)
-  const paths = stringList(input, "select_paths", 20, 200)
-  const domains = domainList(input, "select_domains", 20)
+  const paths = patternList(input, "select_paths", 20)
+  const domains = patternList(input, "select_domains", 20)
   const external = optionalBoolean(input, "allow_external")
   const usage = optionalBoolean(input, "include_usage")
   return {
@@ -371,7 +412,13 @@ function crawlCall(input: Readonly<Record<string, unknown>>): Record<string, unk
 const RESEARCH_INPUT: JsonSchema = {
   type: "object",
   properties: {
-    input: { type: "string", title: "Research task", minLength: 1, maxLength: 2000, description: "A complete description of the research task: the question, the subtopics and what a good answer holds." },
+    input: {
+      type: "string",
+      title: "Research task",
+      minLength: 1,
+      maxLength: 2000,
+      description: "A complete description of the research task: the question, the subtopics and what a good answer holds. A plan carries text only; a base64 file list of up to 80,000 words exceeds the plan limit, so run tavily_research directly for files.",
+    },
     model: { type: "string", title: "Depth", enum: [...RESEARCH_MODELS], description: "mini for a narrow task with few subtopics, pro for a broad task with many, auto to let Tavily choose at its own cost." },
   },
   required: ["input"],
@@ -637,9 +684,10 @@ function storedPlan(call: MethodCall, method: string, tool: Tool): StoredPlan {
   const plan = isRecord(call.plan) ? call.plan : {}
   const output = isRecord(plan["output"]) ? plan["output"] : {}
   if (plan["method"] !== method) throw planInvalid(`the stored plan is not the one ${method} answered`, "Plan the call again, then commit the new planId.")
+  if (plan["trust"] !== "untrusted") throw planInvalid("the stored plan carries no trust mark", "Plan the call again, then commit the new planId.")
   if (output["account"] !== call.account) throw planInvalid("the stored plan was made for another account", "Plan the call again for this account, then commit the new planId.")
   if (output["tool"] !== tool) throw planInvalid(`the stored plan is not a ${tool} call`, "Plan the call again, then commit the new planId.")
-  if (output["trust"] !== "untrusted") throw planInvalid("the stored plan carries no trust mark", "Plan the call again, then commit the new planId.")
+  if (output["trust"] !== "untrusted") throw planInvalid("the stored plan's output carries no trust mark", "Plan the call again, then commit the new planId.")
 
   const stored = isRecord(output["input"]) ? output["input"] : {}
   let rebuilt: Record<string, unknown>
@@ -691,14 +739,15 @@ function parseJson(text: string): unknown {
  * Refuse a failure Tavily reported as an ordinary result.
  *
  * Tavily's server sometimes answers a failure inside a successful result: an object with `error` and an integer
- * `status`, or text that begins `Research Error:`. It is a failure, never data, and the status decides the code.
+ * `status`, or a string, or text, that begins `Research Error:`. It is a failure, never data, and the status decides the
+ * code. The message is redacted before it reaches a person, so a token or an address in a vendor line is never repeated.
  */
 function refuseFailure(tool: Tool, output: unknown, text: string): void {
   const body = isRecord(output) ? output : parseJson(text)
-  const message = isRecord(body) && typeof body["error"] === "string" ? body["error"] : text.trim().startsWith("Research Error:") ? text.trim() : undefined
+  const message = failureMessage(body, output, text)
   if (message === undefined) return
   const status = isRecord(body) && typeof body["status"] === "number" ? body["status"] : undefined
-  const line = clip(message, 120)
+  const line = redactReason(clip(message, 120))
   if (status === 401 || status === 403) {
     throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan the call."))
   }
@@ -709,6 +758,15 @@ function refuseFailure(tool: Tool, output: unknown, text: string): void {
   throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} answered a failure: ${line}`, "Try again; if it keeps failing, read the plugin's status."))
 }
 
+/** The one message a vendor answer reports as a failure, or undefined when it reports none. */
+function failureMessage(body: unknown, output: unknown, text: string): string | undefined {
+  if (isRecord(body) && typeof body["error"] === "string") return body["error"]
+  for (const candidate of [typeof output === "string" ? output : undefined, text]) {
+    const trimmed = candidate?.trim()
+    if (trimmed?.startsWith("Research Error:")) return trimmed
+  }
+  return undefined
+}
 /** One `plan_*` handler over the tool it previews. */
 function planHandler(action: { readonly tool: Tool; readonly commit: string; readonly description: string }): MethodHandler {
   return {
@@ -716,7 +774,13 @@ function planHandler(action: { readonly tool: Tool; readonly commit: string; rea
     input: VENDOR[action.tool].input,
     output: planSchema(PREVIEW_OUTPUT),
     async run(input, call) {
-      return previewOf(action.commit, call.account, draftOf(action.tool, input))
+      const preview = previewOf(action.commit, call.account, draftOf(action.tool, input))
+      // A plan answer is stored once and carried once, so its JSON must stay far inside the register's 64 KiB limit
+      // even when every value is multibyte: this is the last guard behind each field's own bound.
+      if (byteLength(preview) > PLAN_SAFE_BYTES) {
+        throw invalid(`the plan would be ${byteLength(preview)} bytes of JSON, over ${PLAN_SAFE_BYTES}`, `Give shorter values, so the whole plan takes ${PLAN_SAFE_BYTES} bytes or fewer.`)
+      }
+      return preview
     },
   }
 }

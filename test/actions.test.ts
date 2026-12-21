@@ -8,15 +8,19 @@
  * is an in-memory fake, so nothing is spent and no network is reached.
  */
 import assert from "node:assert/strict"
+import { generateKeyPairSync } from "node:crypto"
 import { test } from "node:test"
 import { act, type ActHost } from "@we-the-rebel-alliance/plugin-contract/act"
 import { accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { evaluate, type AgentLike, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
+import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
+import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
-import { COMMIT_INPUT, methodEntries, type MethodCall, PLAN_OUTPUT, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
+import { COMMIT_INPUT, methodEntries, PLAN_OUTPUT, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ACTIONS, ACTION_INPUTS, ACTION_OUTPUT } from "../src/handlers/actions.ts"
 import { handlersFor } from "../src/handlers/index.ts"
 import { manifest, packageName } from "../src/manifest.ts"
+import type { ToolHost } from "../src/provider/tools.ts"
 import { fakeTools, OPTIONS, refusalOfCall, run, runtimeFor } from "./support/runtime.ts"
 
 /** A plan answer, as the preview handler returns it. */
@@ -100,7 +104,7 @@ test("every action is one spend pair: a read preview and a write commit, both on
     assert.deepEqual(declared.input, ACTION_INPUTS[action.tool], `${action.id}'s input is the tool's own parameters`)
     assert.deepEqual(declared.output, ACTION_OUTPUT)
     assert.deepEqual(manifest.methods[action.plan], { class: "read", accounts: "optional", plans: true })
-    assert.deepEqual(manifest.methods[action.commit], { class: "write", accounts: "optional", operations: [action.tool], commits: action.plan })
+    assert.deepEqual(manifest.methods[action.commit], { class: "write", accounts: "none", operations: [action.tool], commits: action.plan })
   }
 })
 
@@ -210,6 +214,86 @@ test("a trimmed string is what the plan holds, and a value that is present but u
   assert.deepEqual(preview.output["input"], { query: "spaced", include_images: true })
   const dropped = await refusalOfCall(() => run(runtimeFor(), "plan_search", { query: "A query", include_images: "yes" }))
   assert.equal(dropped?.code, "INPUT_INVALID")
+})
+
+test("select_domains takes the regular expressions Tavily matches with, not bare hostnames", async () => {
+  const preview = (await run(runtimeFor(), "plan_map", { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })) as Preview
+  assert.deepEqual(preview.output["input"], { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })
+  const crawled = (await run(runtimeFor(), "plan_crawl", { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })) as Preview
+  assert.deepEqual(crawled.output["input"], { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })
+  // A pattern is bounded like select_paths: a control character or an empty list is refused.
+  const control = await refusalOfCall(() => run(runtimeFor(), "plan_map", { url: "https://example.com/", select_domains: ["docs\u0007.example.com"] }))
+  assert.equal(control?.code, "INPUT_INVALID")
+  const empty = await refusalOfCall(() => run(runtimeFor(), "plan_map", { url: "https://example.com/", select_domains: [] }))
+  assert.equal(empty?.code, "INPUT_INVALID")
+})
+
+test("every array a plan takes refuses an empty list, as its schema says", async () => {
+  const refused: readonly (readonly [string, Readonly<Record<string, unknown>>])[] = [
+    ["plan_search", { query: "A query", include_domains: [] }],
+    ["plan_search", { query: "A query", exclude_domains: [] }],
+    ["plan_map", { url: "https://example.com/", select_paths: [] }],
+    ["plan_map", { url: "https://example.com/", select_domains: [] }],
+    ["plan_crawl", { url: "https://example.com/", select_paths: [] }],
+    ["plan_crawl", { url: "https://example.com/", select_domains: [] }],
+  ]
+  for (const [method, input] of refused) {
+    const refusal = await refusalOfCall(() => run(runtimeFor(), method as "plan_search", input))
+    assert.equal(refusal?.code, "INPUT_INVALID", `${method} with ${JSON.stringify(input)} is refused`)
+  }
+})
+
+test("every array's declared schema carries minItems: 1, so act() refuses an empty list too", () => {
+  const arrays = (schema: { readonly properties?: Readonly<Record<string, { readonly type?: string; readonly minItems?: number }>> }): readonly string[] =>
+    Object.entries(schema.properties ?? {}).filter(([, field]) => field.type === "array").map(([key]) => key)
+  for (const [tool, input] of Object.entries(ACTION_INPUTS)) {
+    const properties = (input as { readonly properties?: Readonly<Record<string, { readonly type?: string; readonly minItems?: number }>> }).properties ?? {}
+    for (const key of arrays(properties)) {
+      assert.equal(properties[key]?.minItems, 1, `${tool}.${key} declares minItems: 1`)
+    }
+  }
+  // `urls` already carried minItems: 1; the four filter lists now match it.
+  for (const key of ["include_domains", "exclude_domains"]) {
+    const search = manifest.actions.find((entry) => entry.id === "tavily.search")
+    const declared = (search?.input as { properties?: Record<string, { minItems?: number }> } | undefined)?.properties?.[key]
+    assert.equal(declared?.minItems, 1, `the manifest declares minItems: 1 on ${key}`)
+  }
+})
+
+test("the largest multibyte input of every action stays well inside the register's 64 KiB plan limit", async () => {
+  const multibyte = "字"
+  const cases: readonly (readonly [keyof typeof ACTION_VALUES, Record<string, unknown>])[] = [
+    ["tavily.search", { query: multibyte.repeat(400), country: multibyte.repeat(60), include_domains: Array.from({ length: 20 }, (_, index) => `${"d".repeat(150)}${index}.example.com`) }],
+    ["tavily.extract", { urls: Array.from({ length: 20 }, (_, index) => `https://example.com/${multibyte.repeat(300)}${index}`), query: multibyte.repeat(400) }],
+    ["tavily.map", { url: `https://example.com/${multibyte.repeat(600)}`, instructions: multibyte.repeat(2000), select_paths: Array.from({ length: 20 }, () => multibyte.repeat(100)), select_domains: Array.from({ length: 20 }, () => `^${multibyte.repeat(100)}$`) }],
+    ["tavily.crawl", { url: `https://example.com/${multibyte.repeat(600)}`, instructions: multibyte.repeat(2000), select_paths: Array.from({ length: 20 }, () => multibyte.repeat(100)), select_domains: Array.from({ length: 20 }, () => `^${multibyte.repeat(100)}$`) }],
+    ["tavily.research", { input: multibyte.repeat(2000) }],
+  ]
+  for (const [id, input] of cases) {
+    const runtime = runtimeFor()
+    const preview = (await run(runtime, actionOf(id).plan as "plan_search", input, "work")) as Preview
+    const bytes = new TextEncoder().encode(JSON.stringify(preview)).length
+    assert.ok(bytes < 32_768, `${id}'s plan is ${bytes} bytes, over half the 65,536-byte limit`)
+    // The register carries the plan twice (stored and answered), so two copies must stay inside its limit.
+    assert.ok(bytes * 2 < 65_536, `${id}'s plan at ${bytes} bytes twice is over the 65,536-byte limit`)
+  }
+})
+
+test("an extract whose multibyte URLs are over the byte budget is refused with INPUT_INVALID, never by the register", async () => {
+  // Twenty 3-byte URLs of URL_MAX characters each are far over the 20,000-byte list budget.
+  const urls = Array.from({ length: 20 }, (_, index) => `https://example.com/${"字".repeat(600)}${index}`)
+  const refusal = await refusalOfCall(() => run(runtimeFor(), "plan_extract", { urls }))
+  assert.equal(refusal?.code, "INPUT_INVALID")
+  assert.doesNotMatch(refusal?.message ?? "", /UNAVAILABLE/)
+  assert.doesNotMatch(refusal?.message ?? "", /the plan is \d+ bytes/)
+  // The register proves the same thing: the handler refuses before the plan store counts a byte.
+  const harness = await registerHarness()
+  try {
+    const refused = await codeOfCall(() => harness.call("plan_extract", { urls, account: "work" }))
+    assert.equal(refused, "INPUT_INVALID")
+  } finally {
+    await harness.dispose()
+  }
 })
 
 // ── The commits ─────────────────────────────────────────────────────────
@@ -417,12 +501,31 @@ test("a commit reports a sign-in failure Tavily answers inside a successful resu
 })
 
 test("a commit reports a research failure the server wrote as text", async () => {
-  const runtime = runtimeFor({ tool: fakeTools({ answers: { tavily_research: undefined } }) })
-  const tools = runtime.tool as unknown as { listed(): readonly string[] }
-  assert.ok(tools.listed().includes("tavily_research"))
+  // Tavily's server answers a failure as an ordinary result whose text begins `Research Error:`.
+  const answers = { content: [{ type: "text" as const, text: "Research Error: quota exceeded" }] }
+  const tools = fakeTools()
+  const runtime = runtimeFor({
+    tool: {
+      list: async () => {
+        const listed = await tools.list()
+        return listed.map((tool) => ({ ...tool, execute: async () => answers }))
+      },
+    } as unknown as ToolHost,
+  })
   const preview = await plan("tavily.research", "work", runtime)
-  const committed = await commit("tavily.research", preview, "work", runtime)
-  assert.equal(committed.output.tool, "tavily_research")
+  const refusal = await refusalOfCall(() => commit("tavily.research", preview, "work", runtime))
+  assert.equal(refusal?.code, "UNAVAILABLE")
+  assert.match(refusal?.message ?? "", /Research Error: quota exceeded/)
+})
+
+test("a vendor failure line is redacted, so a token or an address in it is never repeated", async () => {
+  const runtime = runtimeFor({ tool: fakeTools({ answers: { tavily_search: { error: "invalid key sk-abcdefghijklmnopqrstuvwxyz at https://api.example.com/v1?token=secretvalue", status: 401 } } }) })
+  const preview = await plan("tavily.search", "work", runtime)
+  const refusal = await refusalOfCall(() => commit("tavily.search", preview, "work", runtime))
+  assert.equal(refusal?.code, "NEEDS_SIGN_IN")
+  const message = refusal?.message ?? ""
+  assert.equal(message.includes("sk-abcdefghijklmnopqrstuvwxyz"), false, "a key is never repeated")
+  assert.equal(message.includes("secretvalue"), false, "a query value is never repeated")
 })
 
 test("a tool the alias's server does not list is refused rather than guessed at", async () => {
@@ -442,6 +545,25 @@ test("a tool that throws is a contract refusal, never the vendor's own message",
   const brokenPreview = await plan("tavily.crawl", "work", broken)
   const unavailable = await refusalOfCall(() => commit("tavily.crawl", brokenPreview, "work", broken))
   assert.equal(unavailable?.code, "UNAVAILABLE")
+})
+
+test("an inner tool the host's permission gate blocked keeps PERMISSION_DENIED, not a server failure", async () => {
+  // OpenCode throws a tagged error for a blocked or declined inner tool: a person's decision, never UNAVAILABLE.
+  const blocked = Object.assign(new Error("the tool is blocked"), { _tag: "Permission.BlockedError" })
+  const runtime = runtimeFor({ tool: fakeTools({ fail: { tavily_search: blocked } }) })
+  const preview = await plan("tavily.search", "work", runtime)
+  const refusal = await refusalOfCall(() => commit("tavily.search", preview, "work", runtime))
+  assert.equal(refusal?.code, "PERMISSION_DENIED")
+  const declinedError = Object.assign(new Error("the person declined"), { code: "PERMISSION_DENIED" })
+  const second = runtimeFor({ tool: fakeTools({ fail: { tavily_map: declinedError } }) })
+  const mapPreview = await plan("tavily.map", "work", second)
+  const denied = await refusalOfCall(() => commit("tavily.map", mapPreview, "work", second))
+  assert.equal(denied?.code, "PERMISSION_DENIED")
+  // A vendor message that merely mentions a word is still the vendor's failure, not a declined ask.
+  const vendor = runtimeFor({ tool: fakeTools({ fail: { tavily_extract: new Error("the page denied access, status 403") } }) })
+  const extractPreview = await plan("tavily.extract", "work", vendor)
+  const vendorRefusal = await refusalOfCall(() => commit("tavily.extract", extractPreview, "work", vendor))
+  assert.equal(vendorRefusal?.code, "NEEDS_SIGN_IN")
 })
 
 test("an alias whose server needs a sign-in is NEEDS_SIGN_IN, and one in error is UNAVAILABLE", async () => {
@@ -620,62 +742,241 @@ test("a read-only plugin turns every commit off and leaves every preview on", as
   }
 })
 
-test("act previews and commits the search through a fenced session, carrying the granted account", async () => {
-  const runtime = runtimeFor()
-  const tools = runtime.tool as unknown as { readonly calls: readonly { account: string; tool: string; input: unknown }[] }
-  const table = handlersFor(runtime)
-  const call = (account: string, plan?: unknown) => ({
-    sessionID: "ses_act",
-    agent: "build",
-    messageID: "msg_act",
-    id: "call_act",
-    signal: new AbortController().signal,
-    progress: async () => undefined,
-    account,
-    traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-    bus: { name: "tavily", emit: async () => ({ ok: true }) } as unknown as MethodCall["bus"],
-    unguardedAgents: async () => ({ ok: true as const, agents: [] }),
-    door: "tool" as const,
-    ...(plan === undefined ? {} : { plan }),
-  })
-  let planned: unknown
-  const opened: string[] = []
+/** One RPC handler, as `installRpc` registers it: the envelope, then a throw for a refusal. */
+type RpcHandler = (input: unknown, context: { readonly signal: AbortSignal; error(type: "failed", message: string, data: { readonly code: string; readonly next: string }): unknown }) => Promise<unknown>
+
+/** The smallest host `act` and `register` need: agents, sessions with rules, a permission check, tools and one RPC host. */
+function actHarness() {
+  const agents: { id: string; permissions: PermissionRule[] }[] = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
+  const sessions = new Map<string, { agent: string; permissions: readonly PermissionRule[] }>()
+  let nextSession = 0
+  let handlers: Readonly<Record<string, RpcHandler>> | undefined
+  const context = {
+    options: { ...OPTIONS, access: "all" },
+    app: { name: "OpenCode", version: "2.6.4" },
+    agent: {
+      async list() {
+        return { data: agents }
+      },
+      async get(input: { readonly agentID: string }) {
+        return { data: { permissions: agents.find((agent) => agent.id === input.agentID)?.permissions ?? [] } }
+      },
+      async transform(callback: (editor: { list(): readonly AgentLike[]; update(id: string, change: (agent: { permissions: PermissionRule[] }) => void): void }) => void) {
+        callback({
+          list: () => agents,
+          update: (id, change) => {
+            const agent = agents.find((entry) => entry.id === id)
+            if (agent !== undefined) change(agent)
+          },
+        })
+        return { dispose: async () => undefined }
+      },
+    },
+    tool: {
+      async transform(callback: (editor: { namespace(namespace: unknown): void; add(tool: unknown): void }) => void) {
+        callback({ namespace: () => undefined, add: () => undefined })
+        return { dispose: async () => undefined }
+      },
+      list: async () => [],
+    },
+    session: {
+      async get(input: { readonly sessionID: string }) {
+        const session = sessions.get(input.sessionID)
+        if (session === undefined) throw new Error(`no session ${input.sessionID}`)
+        return session
+      },
+    },
+    permission: {
+      async assert(input: { readonly action: string; readonly resources: readonly string[] }) {
+        for (const resource of input.resources) {
+          if (evaluate(agents[0]?.permissions ?? [], input.action, resource) === "deny") {
+            throw new Error(`Permission.BlockedError: ${input.action} is denied for ${resource}`)
+          }
+        }
+      },
+      hook: async () => ({ dispose: async () => undefined }),
+      list: async () => [],
+      reply: async () => undefined,
+    },
+    rpc: {
+      async register(_definition: unknown, registered: Readonly<Record<string, RpcHandler>>) {
+        handlers = registered
+        return {
+          events: { emit: async () => undefined },
+          dispose: async () => {
+            handlers = undefined
+          },
+        }
+      },
+    },
+  } as unknown as RegisterContext
+
+  const rpc = async (method: string, envelope: Readonly<Record<string, unknown>>): Promise<unknown> => {
+    const handler = handlers?.[method]
+    if (handler === undefined) throw new Error(`the register installed no ${method}`)
+    return handler(envelope, {
+      signal: new AbortController().signal,
+      // The register answers a refusal by returning the host's error object; OpenCode throws it, as this does.
+      error: (_type, message, data) => {
+        const error = Object.assign(new Error(message), { data })
+        throw error
+      },
+    })
+  }
+  const open = (rules: readonly PermissionRule[]) => {
+    const sessionID = `ses_act_${++nextSession}`
+    sessions.set(sessionID, { agent: "build", permissions: rules })
+    return { sessionID, close: async () => void sessions.delete(sessionID) }
+  }
   const host: ActHost = {
-    async openSession({ title }) {
-      opened.push(title)
-      return { sessionID: "ses_act", close: async () => undefined }
-    },
+    openSession: async ({ rules }) => open(rules),
     async status() {
-      return { accounts: [{ alias: "work", state: "ready" }] }
+      return { accounts: [{ alias: "work", state: "ready" }, { alias: "personal", state: "ready" }] }
     },
-    async call({ method, input }) {
-      if (method === "plan_search") {
-        planned = await table.plan_search?.run(input, call("work"))
-        return { ...(planned as Record<string, unknown>), planId: "plan_act" }
-      }
-      return table.commit_search?.run(input, call("work", planned))
+    async call({ method, sessionID, input, grant, consumer }) {
+      return rpc(method, { sessionID, input, ...(grant === undefined ? {} : { grant }), ...(consumer === undefined ? {} : { consumer }) })
     },
   }
-  const installed = { package: packageName, version: "0.0.12", directory: process.cwd(), hash: `sha256:${"a".repeat(64)}`, manifest }
-  const grant = { consumer: "consumer:test", action: "tavily.search", account: "work", manifestHash: installed.hash }
-  // A stand-in for the host's signed grant: this act host answers the call itself, so no verifier reads its bytes.
-  const signedGrant = (): string => "the host signs this in a real session"
-  const preview = await act(host, { installed, action: "tavily.search", grant, consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.search"] })
-  assert.equal(preview.ok, true)
-  if (!preview.ok) return
-  assert.equal(preview.phase, "preview")
-  assert.equal(preview.preview.planId, "plan_act")
-  assert.equal(preview.preview.method, "commit_search")
-  assert.equal(tools.calls.length, 0, "a preview runs nothing")
-  const committed = await act(host, { installed, action: "tavily.search", grant, consumer: "consumer:test", phase: "commit", planId: preview.preview.planId, grantToken: signedGrant() })
-  assert.equal(committed.ok, true, committed.ok ? "" : committed.failure.message)
-  if (!committed.ok) return
-  assert.equal(committed.phase, "commit")
-  assert.equal(tools.calls.length, 1)
-  assert.equal(tools.calls[0]?.account, "work")
-  assert.equal(tools.calls[0]?.tool, "tavily_search")
-  assert.deepEqual(tools.calls[0]?.input, preview.preview.output instanceof Object ? (preview.preview.output as Record<string, unknown>)["input"] : undefined)
-  assert.equal(opened.length, 2, "each phase opens its own fenced session")
+  return { context, host }
+}
+
+test("act previews and commits every one of the five actions under a real host-signed grant", async () => {
+  const runtime = runtimeFor()
+  const calls = runtime.tool as unknown as { readonly calls: readonly { account: string; tool: string; input: unknown }[] }
+  const { context, host } = actHarness()
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+  const spent = new Set<string>()
+  let number = 0
+  const now = 1_800_000_000
+  const installed = { package: packageName, version: "0.0.12", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const registration = await register(context, manifest, handlersFor(runtime), {
+    grant: {
+      keys: { keys: { host_test: publicKey } },
+      audience: packageName,
+      now: () => now,
+      store: {
+        async consume(claims) {
+          if (spent.has(claims.jti)) return false
+          spent.add(claims.jti)
+          return true
+        },
+      },
+    },
+  })
+  const sign = (action: string, planId: string, account: string): string => {
+    const declared = manifest.actions.find((entry) => entry.id === action)
+    assert.ok(declared !== undefined, `${action} is declared`)
+    return signGrant({
+      key: privateKey,
+      kid: "host_test",
+      audience: packageName,
+      consumer: "consumer:test",
+      capability: `tavily.${declared.commit}`,
+      account,
+      act: action,
+      manifest: installed.hash,
+      input: { planId },
+      iat: now,
+      exp: now + 60,
+      jti: `grant_${++number}`,
+      cfm: true,
+    })
+  }
+  const grantFor = (action: string, account: string) => ({ consumer: "consumer:test", action, account, manifestHash: installed.hash })
+  try {
+    for (const action of ACTIONS) {
+      const input = ACTION_VALUES[action.id as keyof typeof ACTION_VALUES]
+      const before = calls.calls.length
+      const preview = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "preview", input })
+      assert.equal(preview.ok, true, preview.ok ? "" : `${action.id}: ${preview.failure.message}`)
+      if (!preview.ok || preview.phase !== "preview") continue
+      assert.equal(preview.preview.method, action.commit)
+      assert.match(preview.preview.planId, /^[A-Za-z0-9_-]{16,}$/)
+      assert.equal(preview.preview.trust, "untrusted")
+      assert.ok((preview.preview.changes ?? []).length > 0)
+      assert.ok((preview.preview.reaches ?? []).length > 0)
+      assert.equal(calls.calls.length, before, `${action.id}'s preview spends nothing`)
+      const planId = preview.preview.planId
+
+      const committed = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId, grantToken: sign(action.id, planId, "work") })
+      assert.equal(committed.ok, true, committed.ok ? "" : `${action.id}: ${committed.failure.message}`)
+      if (!committed.ok || committed.phase !== "commit") continue
+      assert.equal(calls.calls.length, before + 1, `${action.id}'s commit runs its one tool`)
+      assert.equal(calls.calls[before]?.account, "work")
+      assert.equal(calls.calls[before]?.tool, action.tool)
+      assert.deepEqual(calls.calls[before]?.input, (preview.preview.output as Record<string, unknown>)["input"])
+      const result = committed.result.output as Record<string, unknown>
+      assert.equal(result["account"], "work")
+      assert.equal(result["tool"], action.tool)
+      assert.deepEqual(result["input"], (preview.preview.output as Record<string, unknown>)["input"])
+      assert.notEqual(result["result"], undefined)
+      assert.equal(result["trust"], "untrusted")
+
+      // A plan is used once: a fresh grant for the same planId answers the recorded result, never a second call.
+      const replay = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId, grantToken: sign(action.id, planId, "work") })
+      assert.equal(replay.ok, true, `${action.id}'s replay answers what its commit recorded`)
+      if (replay.ok && replay.phase === "commit") assert.deepEqual(replay.result.output, committed.result.output)
+      assert.equal(calls.calls.length, before + 1, `${action.id}'s replay never runs the tool again`)
+
+      // A plan belongs to the account its preview was made for, so another account's grant cannot commit it.
+      const second = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "preview", input })
+      assert.equal(second.ok, true)
+      if (!second.ok || second.phase !== "preview") continue
+      const crossed = await act(host, { installed, action: action.id, grant: grantFor(action.id, "personal"), consumer: "consumer:test", phase: "commit", planId: second.preview.planId, grantToken: sign(action.id, second.preview.planId, "personal") })
+      assert.equal(crossed.ok, false, `${action.id}'s plan is refused for another account`)
+      if (!crossed.ok) assert.equal(crossed.failure.code, "ACCOUNT_MISMATCH")
+      assert.equal(calls.calls.length, before + 1, `${action.id}'s crossed grant runs nothing`)
+    }
+  } finally {
+    await registration.dispose()
+  }
+})
+
+test("act refuses a commit whose grant is absent, or signed for another action", async () => {
+  const runtime = runtimeFor()
+  const calls = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+  const { context, host } = actHarness()
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+  const now = 1_800_000_000
+  const installed = { package: packageName, version: "0.0.12", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const registration = await register(context, manifest, handlersFor(runtime), {
+    grant: { keys: { keys: { host_test: publicKey } }, audience: packageName, now: () => now, store: { async consume() { return true } } },
+  })
+  try {
+    const grant = { consumer: "consumer:test", action: "tavily.search", account: "work", manifestHash: installed.hash }
+    const preview = await act(host, { installed, action: "tavily.search", grant, consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.search"] })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const unsigned = await act(host, { installed, action: "tavily.search", grant, consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+    assert.equal(unsigned.ok, false, "a commit without a grant is refused")
+    const wrong = await act(host, {
+      installed,
+      action: "tavily.search",
+      grant,
+      consumer: "consumer:test",
+      phase: "commit",
+      planId: preview.preview.planId,
+      grantToken: signGrant({
+        key: privateKey,
+        kid: "host_test",
+        audience: packageName,
+        consumer: "consumer:test",
+        capability: "tavily.commit_research",
+        account: "work",
+        act: "tavily.research",
+        manifest: installed.hash,
+        input: { planId: preview.preview.planId },
+        iat: now,
+        exp: now + 60,
+        jti: "grant_wrong_action",
+        cfm: true,
+      }),
+    })
+    assert.equal(wrong.ok, false, "a grant signed for another action is refused")
+    assert.equal(calls.calls.length, 0, "a refused commit never reaches Tavily")
+  } finally {
+    await registration.dispose()
+  }
 })
 
 test("the manifest's aliases resolve for every action, so a commit's account is always a declared one", () => {

@@ -51,7 +51,8 @@ test("every callable is classified, including the pass-through tools", () => {
   for (const tool of TOOLS) {
     const name = tool.replace("tavily_", "")
     assert.deepEqual(item(`plan_${name}`), { class: "read", accounts: "optional", plans: true })
-    assert.deepEqual(item(`commit_${name}`), { class: "write", accounts: "optional", operations: [tool], commits: `plan_${name}` })
+    // A commit takes only { planId }: the register resolves its account from the stored plan, so it declares none.
+    assert.deepEqual(item(`commit_${name}`), { class: "write", accounts: "none", operations: [tool], commits: `plan_${name}` })
   }
   for (const tool of TOOLS) {
     assert.deepEqual(item(`mcp:${tool}`), { class: "write", accounts: "optional", operations: [tool], effect: "ask" })
