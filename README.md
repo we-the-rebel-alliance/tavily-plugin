@@ -109,7 +109,7 @@ The host chooses an available account method and verifies the selected account a
 OpenCode `>=2.5.1 <2.7.0`, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.12
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.13
 opencode
 ```
 
