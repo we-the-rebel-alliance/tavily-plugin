@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.13 (2026-12-21)
 
 ### Five preview-then-commit spend actions
 

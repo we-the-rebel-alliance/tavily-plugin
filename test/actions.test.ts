@@ -848,7 +848,7 @@ test("act previews and commits every one of the five actions under a real host-s
   const spent = new Set<string>()
   let number = 0
   const now = 1_800_000_000
-  const installed = { package: packageName, version: "0.0.12", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const installed = { package: packageName, version: "0.0.13", directory: process.cwd(), hash: manifestHash(manifest), manifest }
   const registration = await register(context, manifest, handlersFor(runtime), {
     grant: {
       keys: { keys: { host_test: publicKey } },
@@ -938,7 +938,7 @@ test("act refuses a commit whose grant is absent, or signed for another action",
   const { context, host } = actHarness()
   const { publicKey, privateKey } = generateKeyPairSync("ed25519")
   const now = 1_800_000_000
-  const installed = { package: packageName, version: "0.0.12", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const installed = { package: packageName, version: "0.0.13", directory: process.cwd(), hash: manifestHash(manifest), manifest }
   const registration = await register(context, manifest, handlersFor(runtime), {
     grant: { keys: { keys: { host_test: publicKey } }, audience: packageName, now: () => now, store: { async consume() { return true } } },
   })
