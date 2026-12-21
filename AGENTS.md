@@ -86,6 +86,9 @@ scripts/ fixtures/  builds dist/index.js, records the fixture, and holds the rec
   proves the two plugin options and their refusals.
 - `test/probe.test.ts` and `test/status.test.ts` drive the real handlers, and `test/account-events.test.ts` proves
   `status` gives every list to the one account recorder, with the call's trace.
+- `test/actions.test.ts` proves the five spend pairs: a preview's exact call, account and credit cost and that it runs
+  nothing, a commit's revalidation and exact vendor forwarding, the planId's single use, the cross-account refusal, the
+  500-character `changes` bound, the read-only refusal and the grant-fenced `act` path.
 - `test/websearch.test.ts` proves the web search default, `test/fixture.test.ts` replays the fixture, and
   `test/bundle.test.ts` proves the committed bundle carries the `.skill.transform` literal.
 - `test/host/skills.test.ts` and `test/host/surfaces.test.ts` prove the skills, both server shapes and `status`/`probe`

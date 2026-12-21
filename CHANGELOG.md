@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Five preview-then-commit spend actions
+
+- **`tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research`** are `effect: "spend"`
+  actions, each a `plan_*` method and a `commit_*` method over one of Tavily's own MCP tools.
+- A preview writes nothing and calls neither Tavily nor its MCP server. It validates the parameters Tavily's live schema
+  declares, and answers the exact call, the account whose credits it spends, what changes and the credit cost; the
+  contract mints the single-use `planId`.
+- A commit takes only `{ planId }`, revalidates the stored plan in full (method, account, tool, trust mark, parameters,
+  parties, sentences and cost), and runs Tavily's tool through OpenCode's executor, so the session's rules still apply.
+  A plan another action answered, another alias made, or whose parameters changed is `PLAN_INVALID` before anything
+  spends.
+- Tavily's own failure inside a successful result, such as an object with `error` and `status`, is refused as the failure
+  it is, never answered as data.
+- `status`, `accounts_list`, `probe` and every `mcp:*` row are unchanged; no pass-through tool is wrapped or denied.
+- `src/provider/tools.ts` runs one Tavily tool through the host, `src/handlers/actions.ts` holds the five pairs, and
+  `test/actions.test.ts` proves the previews, the commits, the single-use planId, the cross-account refusal, the
+  500-character `changes` bound and the grant-fenced `act` path. The fixture records every preview and commit, and one
+  valid grant with #40's four refusals.
+
 ## 0.0.12 (2026-12-20)
 
 - Export `presentation.v1.json` and the SVG and PNG icons for neutral and branded hosts.

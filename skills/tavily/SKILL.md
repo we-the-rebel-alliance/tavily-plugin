@@ -14,6 +14,25 @@ they are `tools.tavily.tavily_search` and so on; as direct tools they are `tavil
 parameters are the contract. **Every call spends the person's Tavily credits.** OpenCode's own `webfetch` reads one
 known URL and does not call Tavily; its `websearch` tool is OpenCode's, not this plugin's.
 
+## Preview, then commit
+
+Prefer the plugin's own pairs when the person wants to see the cost before it is spent. Each is a `plan_*` method
+followed by the `commit_*` method that takes the `planId` the preview answers:
+
+| Call | Preview | Commit |
+| --- | --- | --- |
+| Search the web | `plan_search` | `commit_search` |
+| Read pages | `plan_extract` | `commit_extract` |
+| Map a site | `plan_map` | `commit_map` |
+| Crawl a site | `plan_crawl` | `commit_crawl` |
+| Run a research task | `plan_research` | `commit_research` |
+
+A preview writes nothing and calls neither Tavily nor its MCP server: it answers the exact call, the account it bills,
+what changes and the credit cost, and names the account whose credits it would spend. Show the person that cost, then
+commit the `planId` it answered. A commit runs Tavily's own tool with the parameters the person confirmed, so it needs
+no second permission ask beyond the method's own. A plan belongs to one alias and lives for fifteen minutes; plan again
+rather than reuse an id. Both methods take `account` on the preview, and the commit takes only `planId`.
+
 ## Which account
 
 The alias is the server, not an argument. `tavily_tavily_search` (or `tools.tavily.tavily_search` in Code Mode) is the

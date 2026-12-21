@@ -21,10 +21,14 @@ test("the package and the manifest share one name and version", () => {
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })
 
-test("the plugin is the tools-only connector: no sources, actions or bus events", () => {
+test("the plugin declares no sources and no bus event, and its five actions spend credits", () => {
   assert.deepEqual(manifest.sources, [])
-  assert.deepEqual(manifest.actions, [])
   assert.deepEqual(manifest.events, {})
+  assert.equal(manifest.actions.length, 5)
+  for (const action of manifest.actions) {
+    assert.equal(action.effect, "spend")
+    assert.equal(action.reversible, false)
+  }
   assert.equal(hostInRange("2.6.4"), true)
   assert.equal(hostInRange("2.5.1"), true)
   assert.deepEqual(manifest.plugin.host, { opencode: ">=2.5.1 <2.7.0", tested: ["2.6.4"] })
@@ -39,10 +43,16 @@ test("accounts are held by the vendor's MCP server, one empty profile per alias"
 })
 
 test("every callable is classified, including the pass-through tools", () => {
-  assert.deepEqual(Object.keys(manifest.methods), ["status", "accounts_list", "probe", ...TOOLS.map((tool) => `mcp:${tool}`), "mcp:*"])
+  const pairs = TOOLS.flatMap((tool) => [`plan_${tool.replace("tavily_", "")}`, `commit_${tool.replace("tavily_", "")}`])
+  assert.deepEqual(Object.keys(manifest.methods), ["status", "accounts_list", "probe", ...pairs, ...TOOLS.map((tool) => `mcp:${tool}`), "mcp:*"])
   assert.deepEqual(item("status"), { class: "read", accounts: "none" })
   assert.deepEqual(item("accounts_list"), { class: "read", accounts: "none" })
   assert.deepEqual(item("probe"), { class: "read", accounts: "optional" })
+  for (const tool of TOOLS) {
+    const name = tool.replace("tavily_", "")
+    assert.deepEqual(item(`plan_${name}`), { class: "read", accounts: "optional", plans: true })
+    assert.deepEqual(item(`commit_${name}`), { class: "write", accounts: "optional", operations: [tool], commits: `plan_${name}` })
+  }
   for (const tool of TOOLS) {
     assert.deepEqual(item(`mcp:${tool}`), { class: "write", accounts: "optional", operations: [tool], effect: "ask" })
   }

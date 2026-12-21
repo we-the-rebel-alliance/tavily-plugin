@@ -7,8 +7,8 @@
 | Entry | `src/index.ts` | `Plugin.define({ id, setup })`, the host gate, the accounts, the skills, the web search default and one `register` call |
 | Accounts | `src/accounts.ts` | one Tavily MCP server per alias, through the contract's `accounts` module |
 | Manifest | `src/manifest.ts` | reads `package.json` `capabilities` and checks it with the contract's validator |
-| Handlers | `src/handlers/` | one handler per method: `status` and `probe` |
-| Provider | `src/provider/client.ts` | the one Tavily MCP URL, the per-alias server config, and the live read of OpenCode's MCP server list |
+| Handlers | `src/handlers/` | one handler per method: `status`, `probe` and the five `plan_*`/`commit_*` pairs in `actions.ts` |
+| Provider | `src/provider/` | the one Tavily MCP URL and server config, the live read of OpenCode's MCP server list (`client.ts`), and one Tavily tool run through OpenCode's executor (`tools.ts`) |
 | Options | `src/options.ts` | the two plugin options, with the manifest's defaults |
 | Skills | `src/skills.ts` | registers `skills/<name>/SKILL.md` with OpenCode |
 | Web search | `src/websearch.ts` | selects OpenCode's built-in Tavily web search provider, when nothing earlier chose one |
@@ -26,9 +26,13 @@ access rules inserted into every agent. This repository never calls `ctx.tool`, 
    Tavily's URL, with its own OAuth and the configured `timeout.execution`.
 5. `register` checks the handler table against `capabilities.methods`, resolves the accounts from the options, generates
    the access rules into every agent, and registers the tools and the one RPC id.
-6. A plugin-method call resolves the account where it takes one (`probe`), validates the input, asserts the method's
-   operations, runs the handler, checks the answer and maps a failure to the contract's error table. A pass-through MCP
-   tool runs on its alias's server and the plugin resolves no account for it.
+6. A plugin-method call resolves the account where it takes one (`probe` and every action method), validates the input,
+   asserts the method's operations, runs the handler, checks the answer and maps a failure to the contract's error table.
+   A pass-through MCP tool runs on its alias's server and the plugin resolves no account for it.
+7. A `plan_*` call validates the parameters Tavily's own schema declares and answers the exact call, the account it
+   bills, what changes and the credit cost; the register mints the single-use `planId`. A `commit_*` call takes only
+   that id, revalidates the stored plan in full, and runs Tavily's tool through OpenCode's executor, so the session's
+   rules still apply.
 
 ## The provider
 
@@ -38,6 +42,11 @@ reads of OpenCode's own MCP server list:
 - `status` maps each alias's server state to the contract's signal (`connected`, `needs_auth`, `failed`, `disabled`,
   `pending`, or no entry) and redacts a failure's reason;
 - `probe` answers the server entry's name as OpenCode's connection identity, `mcp:tavily-<alias>`.
+
+`tools.ts` is the only file that runs one of Tavily's tools. It reads the alias's server state first, so a needed
+sign-in is `NEEDS_SIGN_IN` rather than a tool OpenCode merely happens not to list, finds the tool's executor
+(`tavily_tavily_search`, `tavily-work_tavily_search`), and runs it with the calling session's context. Its failure is a
+contract refusal with one next step, never the vendor's own message.
 
 There is no network client: Tavily's server owns every call, and the plugin never talks to the provider itself. The
 plugin keeps no cache and no credential. Each server config sets only the fields OpenCode 2.6.4's remote config
@@ -51,7 +60,8 @@ defines: `type`, `url`, `oauth` and `timeout.execution`. The server name (`tavil
 | `Plugin.define` | `src/index.ts` |
 | `ctx.app.version` | `src/index.ts`, for the host gate and status |
 | `ctx.mcp.transform` | `src/accounts.ts` |
-| `ctx.mcp.list` | `status` and `probe` |
+| `ctx.mcp.list` | `status`, `probe` and every action commit |
+| `ctx.tool.list` | every action commit, through `src/provider/tools.ts` |
 | `ctx.skill.transform` | `src/skills.ts` |
 | `ctx.websearch.transform` | `src/websearch.ts` |
 | `ctx.agent.transform`, `ctx.tool.transform`, `ctx.rpc.register`, `ctx.permission.assert` | `register` only |

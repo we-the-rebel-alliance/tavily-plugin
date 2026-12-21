@@ -6,8 +6,9 @@ asks every repository to state the same five lines; this page is the full versio
 
 - **For:** a person who asks an OpenCode agent about the live web, and the teams whose agents search, read pages, map
   and crawl sites, and write cited research with a Tavily plan. Tavily's hosted MCP server owns the five tools and the
-  sign-in; the plugin adds one MCP server per account alias, the `status` and `probe` reads and the access rules.
-  Every tool call spends Tavily credits, and the plugin sets no spending limit.
+  sign-in; the plugin adds one MCP server per account alias, the `status` and `probe` reads, preview-then-commit spend
+  actions over every billed call, and the access rules. Every tool call spends Tavily credits, and the plugin sets no
+  spending limit.
 
 - **Not for:** the contract between a plugin and its host, which
   [`plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) holds; Tavily's account console, plans

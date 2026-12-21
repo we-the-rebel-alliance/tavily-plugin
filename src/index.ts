@@ -41,6 +41,7 @@ export default Plugin.define({
       hostVersion: context.app.version,
       options,
       mcp: context.mcp,
+      tool: context.tool,
       integration: context.integration,
       accountProblems: accounts.problems,
       accountEvents,

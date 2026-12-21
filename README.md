@@ -38,9 +38,10 @@ plugin-contract · MCP · OpenMono docs
 
 Tavily's hosted MCP server gives OpenCode five web tools: search, page extraction, site maps, site crawls and cited
 research, and this plugin connects them on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract),
-with one Tavily account per alias, the `status` and `probe` reads and the access rules. It is for a person who asks an
-agent about the live web, and for the teams whose agents search, read and research with a Tavily plan. Every tool call
-spends Tavily credits, and the plugin sets no spending limit.
+with one Tavily account per alias, the `status` and `probe` reads, preview-then-commit spend actions over every billed
+call, and the access rules. It is for a person who asks an agent about the live web, and for the teams whose agents
+search, read and research with a Tavily plan. Every tool call spends Tavily credits, and the plugin sets no spending
+limit.
 
 ## What it does
 
@@ -51,6 +52,9 @@ spends Tavily credits, and the plugin sets no spending limit.
 - **Maps a site.** `tavily_map` lists a site's URLs without reading them, narrowed by path or instructions.
 - **Crawls a site.** `tavily_crawl` reads a site's pages, with a limit on how many.
 - **Writes a cited report.** `tavily_research` searches many sources and answers with citations, in minutes.
+- **Previews every billed call.** `plan_search`, `plan_extract`, `plan_map`, `plan_crawl` and `plan_research` show the
+  exact Tavily call, the account it bills and its credit cost, and write nothing; `commit_search` and the rest run the
+  one call the person confirmed, under a single-use plan.
 - **Keeps several accounts apart.** Each alias is its own MCP server and sign-in, and `status` reports every alias's
   state beside one next step.
 
@@ -58,7 +62,8 @@ spends Tavily credits, and the plugin sets no spending limit.
 
 - **For:** a person who asks an OpenCode agent about the live web, and the teams whose agents search, read pages, map
   and crawl sites, and write cited research with a Tavily plan. Tavily's hosted MCP server owns the five tools and the
-  sign-in; the plugin adds one server per account alias, the `status` and `probe` reads and the access rules.
+  sign-in; the plugin adds one server per account alias, the `status` and `probe` reads, preview-then-commit spend
+  actions over every billed call, and the access rules.
 - **Not for:** the contract between a plugin and its host, which `plugin-contract` holds; Tavily's account console,
   plans and billing, which Tavily itself holds; or a Tavily client library, CLI or MCP server for other software to
   import or call, which no repository here holds. This repository is Tavily's tools for an OpenCode session alone.
@@ -87,12 +92,15 @@ The host chooses an available account method and verifies the selected account a
   its own tool rules.
 - **A billed call asks first.** Every Tavily tool is a `write` with `effect: "ask"`, so a call asks even at
   `access: "all"`, and `read-only` turns it off.
+- **Five spend actions.** `tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research` are
+  `effect: "spend"` pairs: the preview answers the plan and its credit cost, and the commit runs Tavily's own tool with
+  the parameters the person confirmed.
 - **Three access levels.** `all`, `ask-changes` and `read-only`, generated into every agent as OpenCode permission
   rules.
 - **No credential in the plugin.** OpenCode holds the OAuth per server; the plugin stores no token and offers no API
   key.
-- **Untrusted by default.** Web content is data: the plugin never puts a tool result in `status`, and the skills repeat
-  the rule for the model-facing path.
+- **Untrusted by default.** Web content is data: the plugin never puts a tool result in `status` or a preview, a
+  commit's answer carries it, and the skills repeat the rule for the model-facing path.
 - **A tested host range.** `>=2.5.1 <2.7.0`, checked before anything registers, with `HOST_UNTESTED` outside it.
 - **One web search default.** `websearch` selects OpenCode's built-in Tavily provider when nothing earlier chose one.
 
@@ -164,6 +172,16 @@ MIT. See [LICENSE](LICENSE).
 | `status` | read | none | none |
 | `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
+| `plan_search` | read | optional | none |
+| `commit_search` | write | optional | `tavily_search` |
+| `plan_extract` | read | optional | none |
+| `commit_extract` | write | optional | `tavily_extract` |
+| `plan_map` | read | optional | none |
+| `commit_map` | write | optional | `tavily_map` |
+| `plan_crawl` | read | optional | none |
+| `commit_crawl` | write | optional | `tavily_crawl` |
+| `plan_research` | read | optional | none |
+| `commit_research` | write | optional | `tavily_research` |
 | `mcp:tavily_search` | write | optional | `tavily_search` |
 | `mcp:tavily_extract` | write | optional | `tavily_extract` |
 | `mcp:tavily_map` | write | optional | `tavily_map` |
@@ -178,7 +196,13 @@ MIT. See [LICENSE](LICENSE).
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `tavily.search` | spend | `plan_search` | `commit_search` |
+| `tavily.extract` | spend | `plan_extract` | `commit_extract` |
+| `tavily.map` | spend | `plan_map` | `commit_map` |
+| `tavily.crawl` | spend | `plan_crawl` | `commit_crawl` |
+| `tavily.research` | spend | `plan_research` | `commit_research` |
 
 ### Bus events
 

@@ -2,8 +2,15 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { verifyGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { manifest, packageName } from "../src/manifest.ts"
+import { ACTIONS } from "../src/handlers/actions.ts"
 import { OPTIONS, run, runtimeFor } from "./support/runtime.ts"
+
+interface Party {
+  readonly id: string
+  readonly label?: string
+}
 
 interface Fixture {
   readonly $comment: string
@@ -16,6 +23,23 @@ interface Fixture {
     readonly unknown: { readonly method: string; readonly account: string; readonly code: string }
     readonly cursors: readonly unknown[]
   }
+  readonly actions: readonly {
+    readonly id: string
+    readonly preview: { readonly answer: { readonly output: Record<string, unknown>; readonly reaches: readonly Party[]; readonly changes: readonly string[]; readonly cost: string; readonly trust: string } }
+    readonly commit: { readonly answer: { readonly output: Record<string, unknown>; readonly trust: string } }
+  }[]
+  readonly grants: {
+    readonly publicKey: string
+    readonly cases: readonly {
+      readonly name: string
+      readonly token: string
+      readonly input: unknown
+      readonly request: Record<string, unknown>
+      readonly store: { readonly used: readonly string[] }
+      readonly expect: { readonly ok: boolean; readonly code?: string }
+    }[]
+  }
+  readonly rpc: { readonly inputs: Readonly<Record<string, Readonly<Record<string, unknown>>>> }
   readonly events: { readonly emitted: readonly string[]; readonly status: unknown }
 }
 
@@ -28,6 +52,7 @@ test("the fixture was recorded for this package from the synthetic two-alias run
   assert.deepEqual(fixture.accounts.aliases, ["work", "personal"])
   assert.match(fixture.$comment, /not a live Tavily recording/)
   assert.match(fixture.$comment, /invented/)
+  assert.match(fixture.$comment, /synthetic result/)
 })
 
 test("the recorded account cases are what the contract's resolver answers", () => {
@@ -62,6 +87,83 @@ test("probe answers for every recorded alias from the server the runtime lists",
     })
     const recorded = (fixture.events.status as { accounts: { alias: string }[] }).accounts[index]
     assert.equal(recorded?.alias, alias)
+  }
+})
+
+test("every declared action is recorded, with a preview and a commit", () => {
+  assert.deepEqual(
+    fixture.actions.map((entry) => entry.id),
+    ACTIONS.map((action) => action.id),
+  )
+  for (const entry of fixture.actions) {
+    assert.equal(entry.preview.answer.trust, "untrusted")
+    assert.ok(entry.preview.answer.changes.length > 0)
+    assert.ok(entry.preview.answer.changes.every((line) => line.length <= 500))
+    assert.ok(entry.preview.answer.reaches.length > 0)
+    assert.ok(entry.preview.answer.cost.length > 0)
+    assert.equal(entry.preview.answer.output["account"], "work")
+    assert.equal(entry.commit.answer.trust, "untrusted")
+    assert.notEqual(entry.commit.answer.output["result"], undefined)
+  }
+})
+
+test("every recorded action replays through its handlers, preview and commit alike", async () => {
+  for (const action of ACTIONS) {
+    const input = fixture.rpc.inputs[action.plan]
+    assert.ok(input !== undefined, `${action.plan} records an input`)
+    const runtime = runtimeFor()
+    const preview = (await run(runtime, action.plan as "plan_search", input, "work")) as {
+      method: string
+      output: Record<string, unknown>
+      reaches: readonly Party[]
+      changes: readonly string[]
+      cost: string
+      trust: string
+    }
+    const recorded = fixture.actions.find((entry) => entry.id === action.id)
+    assert.ok(recorded !== undefined)
+    assert.equal(preview.method, action.commit)
+    assert.equal(preview.output["account"], recorded.preview.answer.output["account"])
+    assert.equal(preview.output["tool"], recorded.preview.answer.output["tool"])
+    assert.deepEqual(preview.output["input"], recorded.preview.answer.output["input"])
+    assert.deepEqual(preview.changes, recorded.preview.answer.changes)
+    assert.equal(preview.cost, recorded.preview.answer.cost)
+    const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+    assert.equal(tools.calls.length, 0, `${action.id}'s preview spends nothing`)
+    const committed = (await run(runtime, action.commit as "commit_search", { planId: "plan_replay" }, "work", { plan: { ...preview, planId: "plan_replay" } })) as {
+      output: Record<string, unknown>
+      trust: string
+    }
+    assert.equal(tools.calls.length, 1, `${action.id}'s commit runs its tool once`)
+    assert.equal(committed.trust, "untrusted")
+    assert.deepEqual(committed.output["input"], recorded.commit.answer.output["input"])
+    assert.deepEqual(committed.output["result"], recorded.commit.answer.output["result"])
+  }
+})
+
+test("the recorded grant proves one valid grant and exactly the four refusals #40 names", async () => {
+  assert.match(fixture.grants.publicKey, /^-----BEGIN PUBLIC KEY-----/)
+  assert.deepEqual(
+    fixture.grants.cases.map((entry) => entry.name),
+    ["valid", "wrong audience", "replayed", "expired", "digest mismatch"],
+  )
+  for (const entry of fixture.grants.cases) {
+    const used = new Set(entry.store.used)
+    const outcome = await verifyGrant({
+      ...(entry.request as unknown as Parameters<typeof verifyGrant>[0]),
+      grant: entry.token,
+      input: entry.input,
+      keys: { keys: { host_2026_12: fixture.grants.publicKey } },
+      store: {
+        async consume(claims: { readonly jti: string }) {
+          if (used.has(claims.jti)) return false
+          used.add(claims.jti)
+          return true
+        },
+      },
+    })
+    if (entry.expect.ok) assert.equal(outcome.ok, true, entry.name)
+    else assert.equal(outcome.ok ? undefined : outcome.code, entry.expect.code, entry.name)
   }
 })
 

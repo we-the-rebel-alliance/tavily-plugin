@@ -18,6 +18,7 @@ conformance fixture is synthetic.
 | `test/provider.test.ts` | each MCP state's signal, the redaction, and the single live read |
 | `test/options.test.ts` | the plugin options and their refusals |
 | `test/probe.test.ts`, `test/status.test.ts` | the real handlers |
+| `test/actions.test.ts` | the five spend pairs: each preview's exact call and credit cost, each commit's revalidation and vendor forwarding, the planId's single use, cross-account refusal, the 500-character `changes` bound and the grant-fenced `act` path |
 | `test/account-events.test.ts` | `status` writes one sign-in event per changed alias, with the call's trace, and none for a repeated state |
 | `test/websearch.test.ts` | the web search default |
 | `test/unit/skills.test.ts` | the YAML loader and skill registration |
@@ -33,8 +34,10 @@ conformance fixture is synthetic.
 ## The fixture
 
 `fixtures/conformance.json` is the plugin's evidence to the conformance kit, and `test/fixture.test.ts` replays it
-through the handlers so it cannot drift. It is recorded from the plugin's synthetic two-alias runtime: no live Tavily
-account stands behind it, so nothing in it is a live capture, and its `$comment` says so. Rebuild it with
+through the handlers so it cannot drift. It records every spend action's preview and commit, and one valid grant with
+#40's four refusals. It is recorded from the plugin's synthetic two-alias runtime: no live Tavily account stands behind
+it and every Tavily tool answers a synthetic result, so nothing in it is a live capture and no credit was spent, and its
+`$comment` says so. Rebuild it with
 `npm run fixtures`, and check that it needs no redaction with `npx plugin-kit record --check`. A real capture needs a
 signed-in Tavily account; nobody has recorded one.
 
