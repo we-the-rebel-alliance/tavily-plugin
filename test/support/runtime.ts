@@ -1,11 +1,12 @@
 /** The handlers, driven through their real entry, with a synthetic MCP server list, a synthetic tool list and no host. */
-import type { UnguardedAgentsResult } from "@we-the-rebel-alliance/plugin-contract/access"
+import { evaluate, rulesFor, type PermissionRule, type UnguardedAgentsResult } from "@we-the-rebel-alliance/plugin-contract/access"
 import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Bus } from "@we-the-rebel-alliance/plugin-contract/bus"
-import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
+import { createMcpActionAllowance, type McpActionAllowance, type MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { handlersFor, type HandlerRuntime } from "../../src/handlers/index.ts"
 import { manifest, version } from "../../src/manifest.ts"
 import type { ServerEntry } from "../../src/provider/client.ts"
+import { mcpRoutesFor } from "../../src/mcp-routes.ts"
 import type { ToolHost } from "../../src/provider/tools.ts"
 
 /** The five vendor tools, as the manifest's pass-through rows name them: the same names each commit runs. */
@@ -37,11 +38,11 @@ type Answers = Readonly<Record<string, unknown>>
 
 /** The default answer of every tool: a synthetic result, inventing nothing about a real search. */
 const DEFAULT_ANSWERS: Answers = {
-  tavily_search: { results: [{ title: "An invented page", url: "https://example.com/page", content: "Synthetic excerpt.", score: 0.9 }], response_time: 0.4 },
-  tavily_extract: { results: [{ url: "https://example.com/page", raw_content: "Synthetic page text." }], failed_results: [] },
-  tavily_map: { base_url: "https://example.com/", results: ["https://example.com/a", "https://example.com/b"], response_time: 0.2 },
-  tavily_crawl: { base_url: "https://example.com/", results: [{ url: "https://example.com/a", raw_content: "Synthetic page text." }], response_time: 0.6 },
-  tavily_research: { content: "An invented report.", sources: [{ title: "An invented page", url: "https://example.com/page" }] },
+  tavily_search: { results: [{ title: "An invented page", url: "https://example.com/page", content: "Synthetic excerpt.", score: 0.9 }], response_time: 0.4, usage: { credits: 1 } },
+  tavily_extract: { results: [{ url: "https://example.com/page", raw_content: "Synthetic page text." }], failed_results: [], usage: { credits: 1 } },
+  tavily_map: { base_url: "https://example.com/", results: ["https://example.com/a", "https://example.com/b"], response_time: 0.2, usage: { credits: 1 } },
+  tavily_crawl: { base_url: "https://example.com/", results: [{ url: "https://example.com/a", raw_content: "Synthetic page text." }], response_time: 0.6, usage: { credits: 2 } },
+  tavily_research: { content: "An invented report.", sources: [{ title: "An invented page", url: "https://example.com/page" }], usage: { credits: 4 } },
 }
 
 /** A tool list that records every call and answers the tool's own synthetic result, or the failure it is given. */
@@ -49,6 +50,45 @@ interface FakeTools extends ToolHost {
   readonly calls: readonly RecordedCall[]
   /** The tools the host lists, so a test can remove one and prove the plugin refuses rather than guesses. */
   listed(readonly: boolean): readonly string[]
+}
+
+/** One permission decision a faithful synthetic host makes for an action in a session. */
+export type EffectOf = (sessionID: string | undefined, action: string) => "allow" | "ask" | "deny"
+
+/**
+ * Wrap a synthetic tool list with OpenCode 2.6.7's nested permission re-check. Every inner `execute` re-evaluates the
+ * action in the calling session and refuses anything but `allow`, so a fake cannot hide a raw MCP deny.
+ */
+function enforceToolHost(base: ToolHost, effectOf: EffectOf, mcpAllowance?: McpActionAllowance): ToolHost {
+  const wrapped = {
+    async list() {
+      const listed = await base.list()
+      return listed.map((tool) => ({
+        ...tool,
+        async execute(input: unknown, context: unknown) {
+          const sessionID = typeof context === "object" && context !== null && "sessionID" in context && typeof (context as { sessionID?: unknown }).sessionID === "string" ? (context as { sessionID: string }).sessionID : undefined
+          const id = typeof context === "object" && context !== null && "id" in context && typeof (context as { id?: unknown }).id === "string" ? (context as { id: string }).id : undefined
+          const event = { action: tool.id, effect: effectOf(sessionID, tool.id), ...(id === undefined ? {} : { source: { id } }) } as { action: string; effect: "allow" | "ask" | "deny"; source?: { id?: string }; message?: string }
+          if (event.effect !== "deny") {
+            if (id !== undefined && mcpAllowance?.allows(id, tool.id) === true) event.effect = "allow"
+            else if (mcpAllowance?.routeFor(tool.id) !== undefined) event.effect = "deny"
+          }
+          if (event.effect !== "allow") {
+            throw Object.assign(new Error(`${tool.id} is ${event.effect} in this session`), { _tag: "Permission.BlockedError", code: "PERMISSION_DENIED" })
+          }
+          return tool.execute(input, context as never)
+        },
+      }))
+    },
+  } as unknown as ToolHost
+  const source = base as unknown as Record<string, unknown>
+  const target = wrapped as unknown as Record<string, unknown>
+  for (const key of ["calls", "listed"]) {
+    if (key in source) {
+      Object.defineProperty(target, key, { get: () => source[key], enumerable: true })
+    }
+  }
+  return wrapped
 }
 
 /** One synthetic tool list: `answers` replaces a tool's answer, `fail` makes one tool throw, and `without` hides one. */
@@ -93,18 +133,51 @@ export function fakeTools(options: FakeToolOptions = {}): FakeTools {
   } as unknown as FakeTools
 }
 
-/** A runtime with the real manifest, the two invented aliases, an in-memory server list and a synthetic tool list. */
-export function runtimeFor(overrides: Partial<HandlerRuntime> = {}): HandlerRuntime {
+/** The default synthetic host's rules: agent base allow plus fenced sessions for preview and commit. */
+const PLUGIN_NAME = manifest.plugin.name
+const PLAN_METHODS = Object.keys(manifest.methods).filter((method) => method.startsWith("plan_"))
+const COMMIT_METHODS = Object.keys(manifest.methods).filter((method) => method.startsWith("commit_"))
+const RAW_ACTIONS = ["tavily", "tavily-work", "tavily-personal"].flatMap((server) => TOOLS.map((tool) => `${server}_${tool}`))
+const DENY_ALL: PermissionRule = { action: "*", resource: "*", effect: "deny" }
+const PREVIEW_FENCE: readonly PermissionRule[] = [DENY_ALL, ...PLAN_METHODS.map((method): PermissionRule => ({ action: `${PLUGIN_NAME}.${method}`, resource: "*", effect: "allow" }))]
+const COMMIT_FENCE: readonly PermissionRule[] = [
+  DENY_ALL,
+  ...COMMIT_METHODS.map((method): PermissionRule => ({ action: `${PLUGIN_NAME}.${method}`, resource: "*", effect: "allow" })),
+  ...RAW_ACTIONS.map((action): PermissionRule => ({ action, resource: "*", effect: "allow" })),
+]
+const BASE_AGENT_RULES: readonly PermissionRule[] = [
+  { action: "*", resource: "*", effect: "allow" },
+  ...rulesFor(manifest, "all", ["default", "work", "personal"]),
+]
+const DEFAULT_SESSIONS = new Map<string, { readonly agent: string; readonly permissions: readonly PermissionRule[] }>([
+  ["ses_preview", { agent: "build", permissions: PREVIEW_FENCE }],
+  ["ses_commit", { agent: "build", permissions: COMMIT_FENCE }],
+  ["ses_test", { agent: "build", permissions: [] }],
+])
+
+/** The rules a default synthetic session sees: agent rules followed by its own session rules. */
+function defaultEffectOf(sessionID: string | undefined, action: string): "allow" | "ask" | "deny" {
+  const session = DEFAULT_SESSIONS.get(sessionID ?? "")
+  if (session === undefined) return "deny"
+  return evaluate([...BASE_AGENT_RULES, ...session.permissions], action, "*")
+}
+
+
+/** A runtime with the real manifest, the two invented aliases, an in-memory server list and a permission-enforcing tool list. */
+export function runtimeFor(overrides: Partial<HandlerRuntime> = {}, permission?: { readonly effectOf?: EffectOf }): HandlerRuntime {
+  const mcpAllowance = overrides.mcpAllowance ?? createMcpActionAllowance({ plugin: manifest.plugin.name, aliases: ["default", "work", "personal"], manifest, routes: mcpRoutesFor(["default", "work", "personal"]) })
+  const tool = enforceToolHost(overrides.tool ?? fakeTools(), permission?.effectOf ?? defaultEffectOf, mcpAllowance)
   return {
     manifest,
     version,
-    hostVersion: "2.6.4",
+    hostVersion: "2.6.7",
     options: OPTIONS,
     mcp: { list: async () => ({ data: SERVERS }) },
-    tool: fakeTools(),
     accountProblems: [],
     accountEvents: SILENT_ACCOUNT_EVENTS,
     ...overrides,
+    mcpAllowance,
+    tool,
   }
 }
 
@@ -116,9 +189,10 @@ const BUS: Bus = {
 } as unknown as Bus
 
 /** The call context a handler sees, as `register` builds it. */
-function callFor(account: string, overrides: CallOverrides = {}): MethodCall {
+function callFor(account: string, method: string, overrides: CallOverrides = {}): MethodCall {
+  const sessionID = overrides.sessionID ?? (method.startsWith("commit_") ? "ses_commit" : method.startsWith("plan_") ? "ses_preview" : "ses_test")
   return {
-    sessionID: "ses_test",
+    sessionID,
     agent: "build",
     messageID: "msg_test",
     id: "call_test",
@@ -129,7 +203,7 @@ function callFor(account: string, overrides: CallOverrides = {}): MethodCall {
     bus: BUS,
     ...(overrides.plan === undefined ? {} : { plan: overrides.plan }),
     unguardedAgents: overrides.unguardedAgents ?? (async () => ({ ok: true, agents: [] })),
-    door: "tool",
+    door: overrides.door ?? "rpc",
   }
 }
 
@@ -137,10 +211,15 @@ function callFor(account: string, overrides: CallOverrides = {}): MethodCall {
 interface CallOverrides {
   readonly unguardedAgents?: () => Promise<UnguardedAgentsResult>
   readonly plan?: unknown
+  readonly door?: MethodCall["door"]
+  readonly sessionID?: string
 }
 
 /** Every method the plugin's own handlers serve. */
 type Method = keyof ReturnType<typeof handlersFor>
+
+/** One handler table per synthetic runtime, mirroring the one registration a real plugin setup builds. */
+const HANDLERS = new WeakMap<HandlerRuntime, ReturnType<typeof handlersFor>>()
 
 /** Run one handler with an account and the input `register` would pass; a commit also gets its stored plan. */
 export async function run(
@@ -150,9 +229,14 @@ export async function run(
   account = "work",
   call: CallOverrides = {},
 ): Promise<unknown> {
-  const handler = handlersFor(runtime)[method]
+  let handlers = HANDLERS.get(runtime)
+  if (handlers === undefined) {
+    handlers = handlersFor(runtime)
+    HANDLERS.set(runtime, handlers)
+  }
+  const handler = handlers[method]
   if (handler === undefined) throw new Error(`the plugin declares no ${method} handler`)
-  return handler.run(input, callFor(account, call))
+  return handler.run(input, callFor(account, method, call))
 }
 
 /** The code and message a call refuses with, or undefined when it answers. */

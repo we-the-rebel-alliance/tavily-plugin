@@ -25,8 +25,25 @@ interface Fixture {
   }
   readonly actions: readonly {
     readonly id: string
-    readonly preview: { readonly answer: { readonly output: Record<string, unknown>; readonly reaches: readonly Party[]; readonly changes: readonly string[]; readonly cost: string; readonly trust: string } }
-    readonly commit: { readonly answer: { readonly output: Record<string, unknown>; readonly trust: string } }
+    readonly preview: {
+      readonly answer: {
+        readonly output: Record<string, unknown> & {
+          readonly credit_cost: {
+            readonly kind: string
+            readonly unit: string
+            readonly maxCredits: number
+            readonly price: { readonly status: string; readonly usdPerCredit: null }
+            readonly schedule: { readonly status: string; readonly source: null; readonly retrievedOn: null }
+            readonly summary: string
+          }
+        }
+        readonly reaches: readonly Party[]
+        readonly changes: readonly string[]
+        readonly cost: { readonly kind: "unknown"; readonly unit: "credits"; readonly limit: number; readonly note: string }
+        readonly trust: string
+      }
+    }
+    readonly commit: { readonly answer: { readonly output: { readonly usage: { readonly credits: number; readonly maxCredits: number; readonly hostSettlement: string }; readonly [key: string]: unknown }; readonly trust: string } }
   }[]
   readonly grants: {
     readonly publicKey: string
@@ -100,10 +117,21 @@ test("every declared action is recorded, with a preview and a commit", () => {
     assert.ok(entry.preview.answer.changes.length > 0)
     assert.ok(entry.preview.answer.changes.every((line) => line.length <= 500))
     assert.ok(entry.preview.answer.reaches.length > 0)
-    assert.ok(entry.preview.answer.cost.length > 0)
+    assert.equal(entry.preview.answer.output.credit_cost.kind, "provider-credits")
+    assert.equal(entry.preview.answer.output.credit_cost.unit, "credits")
+    assert.ok(Number.isInteger(entry.preview.answer.output.credit_cost.maxCredits) && entry.preview.answer.output.credit_cost.maxCredits >= 1)
+    assert.equal(entry.preview.answer.output.credit_cost.price.status, "unknown")
+    assert.equal(entry.preview.answer.output.credit_cost.price.usdPerCredit, null)
+    assert.equal(entry.preview.answer.output.credit_cost.schedule.status, "unverified")
+    assert.equal(entry.preview.answer.output.credit_cost.schedule.source, null)
+    assert.equal(entry.preview.answer.output.credit_cost.schedule.retrievedOn, null)
+    assert.ok(entry.preview.answer.output.credit_cost.summary.length > 0)
     assert.equal(entry.preview.answer.output["account"], "work")
     assert.equal(entry.commit.answer.trust, "untrusted")
     assert.notEqual(entry.commit.answer.output["result"], undefined)
+    assert.equal(entry.commit.answer.output.usage.maxCredits, entry.preview.answer.output.credit_cost.maxCredits)
+    assert.equal(entry.commit.answer.output.usage.hostSettlement, "not-claimed")
+    assert.ok(entry.commit.answer.output.usage.credits >= 0 && entry.commit.answer.output.usage.credits <= entry.preview.answer.output.credit_cost.maxCredits)
   }
 })
 
@@ -117,7 +145,7 @@ test("every recorded action replays through its handlers, preview and commit ali
       output: Record<string, unknown>
       reaches: readonly Party[]
       changes: readonly string[]
-      cost: string
+      cost: unknown
       trust: string
     }
     const recorded = fixture.actions.find((entry) => entry.id === action.id)
@@ -127,7 +155,8 @@ test("every recorded action replays through its handlers, preview and commit ali
     assert.equal(preview.output["tool"], recorded.preview.answer.output["tool"])
     assert.deepEqual(preview.output["input"], recorded.preview.answer.output["input"])
     assert.deepEqual(preview.changes, recorded.preview.answer.changes)
-    assert.equal(preview.cost, recorded.preview.answer.cost)
+    assert.deepEqual(preview.output["credit_cost"], recorded.preview.answer.output["credit_cost"])
+    assert.deepEqual(preview.cost, recorded.preview.answer.cost)
     const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
     assert.equal(tools.calls.length, 0, `${action.id}'s preview spends nothing`)
     const committed = (await run(runtime, action.commit as "commit_search", { planId: "plan_replay" }, "work", { plan: { ...preview, planId: "plan_replay" } })) as {
@@ -138,10 +167,11 @@ test("every recorded action replays through its handlers, preview and commit ali
     assert.equal(committed.trust, "untrusted")
     assert.deepEqual(committed.output["input"], recorded.commit.answer.output["input"])
     assert.deepEqual(committed.output["result"], recorded.commit.answer.output["result"])
+    assert.deepEqual(committed.output["usage"], recorded.commit.answer.output.usage)
   }
 })
 
-test("the recorded grant proves one valid grant and exactly the four refusals #40 names", async () => {
+test("the recorded grant proves one valid grant and the contract's four refusals", async () => {
   assert.match(fixture.grants.publicKey, /^-----BEGIN PUBLIC KEY-----/)
   assert.deepEqual(
     fixture.grants.cases.map((entry) => entry.name),

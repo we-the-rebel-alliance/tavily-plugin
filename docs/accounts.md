@@ -23,26 +23,37 @@ OAuth session, so two aliases are two independent sign-ins. OpenCode asks Tavily
 advertises `openid offline_access`, so a sign-in can be refreshed. The plugin never sees the token, stores none, and
 offers no API key option.
 
+The plugin does not control the OAuth request and cannot verify what Tavily grants. Its presentation sidecar explains
+only those two known scope names (`openid` for identity and `offline_access` for refresh); the host shows the scopes it
+requested at review, and only the scopes a fresh probe confirms after connection. A missing scope is limited access, not
+a successful grant, and an unknown scope name stays visible verbatim.
+
 The plugin owns the servers it names. The contract's accounts module sets each alias's config under its name, so a
 server you already configured as `tavily` or `tavily-<alias>` is replaced by the plugin's config. Use another name for
 a server of your own.
 
 ## Picking an account
 
-`probe` takes an account: pass `account: "<alias>"` to read that alias's OpenCode connection. With two aliases and
-none, `probe` is refused with `ACCOUNT_REQUIRED`, whose next step lists the aliases; an alias the plugin does not serve
-is `ACCOUNT_UNKNOWN`. `status` takes no account, and neither do Tavily's tools: their alias is the MCP server
-(`tavily-work_tavily_search`, or `tools["tavily-work"].tavily_search` in Code Mode).
+`status` takes no account. Direct calls to the five action-backed raw Tavily tools (`tavily-work_tavily_search` and the
+other four) ask every time with required metadata and `"price unknown"` cost, and are refused under `read-only`. Prefer
+the bounded `plan_*`/`commit_*` pairs, which show more before the person decides, ask once in total, and run on plain
+OpenCode after confirmation.
 
-Each of the five `plan_*` methods takes `account`: the preview names the account whose credits it would spend and who
-it reaches. A `commit_*` method takes only `{ planId }`, so its account is the plan's own, resolved by the register from
-the alias the preview recorded; a commit that carries an `account` field is refused, because the plan already names the
-account. A plan made for one alias is `PLAN_INVALID` under another, and a commit refused that way never reaches Tavily.
+`probe` and each of the five `plan_*` methods take `account`: pass `account: "<alias>"` to read that alias's OpenCode
+connection or to preview a call whose credits it would spend. With two aliases and none,
+they are refused with `ACCOUNT_REQUIRED`, whose next step lists the aliases; an alias the plugin does not serve is
+`ACCOUNT_UNKNOWN`. The preview names the account whose credits it would spend, who it reaches and its structured
+`maxCredits` bound, with the USD price marked unknown and the credit schedule unverified. A `commit_*` method takes
+only `{ planId }`, so its account is the plan's own, resolved by the register from the alias the preview recorded; a
+commit that carries an `account` field is refused, because the plan already names the account. A plan made for one
+alias is `PLAN_INVALID` under another, and a commit refused that way never reaches Tavily. Every commit reconciles
+provider-reported `usage.credits` with its previewed bound; that is not host-authoritative billing settlement.
 
 ## Status and account listing
 
 `status` lists every alias in the order the options name them, with `ready`, `needs_sign_in` or `error`, from
-OpenCode's own MCP server state:
+OpenCode's own MCP server state. `status`, `accounts_list` and `probe` are genuinely uncharged reads: they make no
+provider call and carry no cost field.
 
 | OpenCode reports | `status` says |
 |---|---|
@@ -81,13 +92,19 @@ nothing, and no event carries a token, a profile or a credential.
 ```
 
 That owner is **OpenCode's own connection identity**, the MCP server OpenCode runs for the alias, not a Tavily account
-or organisation. `verified: false` says the plugin cannot vouch for it. `probe` reads no web content and does not prove
-that the OAuth token is valid; `status` and a tool call do.
+or organisation. `verified: false` says the plugin cannot vouch for it. `probe` reads no web content, claims no scopes,
+and does not prove that the OAuth token is valid; `status` and a tool call do. A grant or connection for one alias never
+answers for another: a wrong account fails verification without showing another account's access.
 
-## Per-alias tools
+## Per-alias raw tools
 
-Tavily's pass-through tools are permitted per alias: `tavily-work_*` for `work` and `tavily-personal_*` for `personal`,
-and `tavily_*` for `default`. The derivation is the contract's `serverOf` and `toolAction`, and the access rules emit
-one rule per alias. A rule, grant or saved approval for one alias never reaches another alias's tool.
+Tavily's five reviewed pass-through rows are declared per alias: `tavily-work_tavily_search` for `work`,
+`tavily-personal_tavily_search` for `personal`, and `tavily_tavily_search` for `default`. Every raw row declares
+`effect: "ask"`: a direct raw call asks every time (and is refused under `read-only`), while the bounded
+`plan_search`/`commit_search` and its four sibling pairs show more before the person decides, ask once in total, and run
+their own inner call once through `createMcpActionAllowance`. The derivation is the contract's `serverOf` and `toolAction`,
+and the access rules emit one rule per alias. A rule, grant or saved approval for one alias never reaches another alias's
+tool. No `mcp:*` wildcard row is declared; a Tavily tool outside the five reviewed rows matches no rule and asks by
+default until a release adds it.
 
 There is no per-alias setting beyond the alias itself. A profile is an empty object, and a secret never goes in one.

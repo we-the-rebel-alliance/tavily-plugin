@@ -1,7 +1,7 @@
 # Release
 
-A release is a tag, not an npm package. The Release workflow publishes it from the tag, and a host installs it as
-`github:we-the-rebel-alliance/tavily-plugin#v<version>`.
+A release is a tag, not an npm package. An annotated tag `v<version>` on a green commit of `master` starts `release.yml`,
+and a host installs it as `github:we-the-rebel-alliance/tavily-plugin#v<version>`.
 
 ## Prepare the release
 
@@ -11,14 +11,14 @@ changed. Merge it only when CI passed.
 
 ## Cut the tag
 
-On a `master` commit whose CI passed, level with `origin/master` and with nothing uncommitted, the lead runs:
+On a green commit of `master` with nothing uncommitted, run:
 
 ```sh
 npx plugin-kit release <version>
 ```
 
-It runs the gate, checks the version and the `CHANGELOG.md` section, and cuts an annotated tag locally. It pushes
-nothing. The owner pushes the tag; an agent never pushes one.
+It runs the gate, checks the version and the `CHANGELOG.md` section, and cuts an annotated tag `v<version>` locally.
+Pushing that tag starts `release.yml`.
 
 ## What the workflow does
 

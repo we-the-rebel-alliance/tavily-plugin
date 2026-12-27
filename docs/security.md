@@ -2,10 +2,12 @@
 
 ## What leaves the machine
 
-The plugin itself makes no network call. When an agent or a person runs a Tavily tool, or commits one of the five
-spend actions, OpenCode sends that call to Tavily's hosted MCP server (`https://mcp.tavily.com/mcp/`) with the alias's
-OAuth token; the request body is what the tool needs, such as the query or the URL, and nothing else from the machine.
-`status` and `probe` read OpenCode's own MCP server list, a preview reads neither, and all three send nothing.
+The plugin itself makes no network call. Direct calls to the five action-backed raw Tavily tools ask every time (and
+are refused under `read-only`). When a person commits one of the five bounded spend actions, OpenCode sends that one call
+to Tavily's hosted MCP server
+(`https://mcp.tavily.com/mcp/`) with the alias's OAuth token; the request body is what the plan needs, such as the
+query or the URL, and nothing else from the machine. `status` and `probe` read OpenCode's own MCP server list, a preview
+reads neither, and all three send nothing.
 
 ## Credentials
 
@@ -16,10 +18,12 @@ the plugin reads. A profile in `options.accounts` is empty, so no secret can be 
 
 ## Scopes
 
-The plugin requests no OpenCode scope of its own. Tavily's OAuth server advertises `openid offline_access` in its
-protected-resource metadata, which lets OpenCode refresh a sign-in without the person present; whatever Tavily grants
-is between Tavily and the person. `probe` reports no scopes, because it reads OpenCode's connection, not a Tavily
-grant.
+The plugin requests no OpenCode scope of its own and controls no Tavily OAuth scope request. Tavily's OAuth server
+advertises `openid offline_access` in its protected-resource metadata: `openid` identifies the account and
+`offline_access` lets OpenCode refresh the sign-in without the person present. The sidecar explains those two names
+only. Whatever Tavily grants is between Tavily and the person: the host shows requested scopes at review and only the
+scopes a fresh probe confirms as granted after connection, with missing scopes shown as limited access and unknown names
+verbatim. `probe` claims no scopes, because it reads OpenCode's connection, not a Tavily grant.
 
 ## Untrusted data
 
@@ -33,40 +37,75 @@ data. Tavily's server may send its own instructions to the model; this build doe
 
 ## Spending
 
-Every Tavily tool call spends credits from the signed-in alias and asks first even at `access: "all"`; `ask-changes` is
-the same ask, and `read-only` turns all five off. The ask is a permission, not a spending confirmation: the plugin sets
-no spending limit and cannot see the balance. An OpenCode automation that calls a tool spends credits on every run.
-`executionTimeoutMs` bounds the time, not the cost.
+Direct calls to Tavily's five action-backed raw provider tools ask every time with required metadata and `"price
+unknown"` cost (and are refused under `read-only`). Each of the five bounded `spend` actions runs in a `plan_*` and
+`commit_*` pair on plain OpenCode after the person's fresh confirmation (`metadata: { required: true, input }`, no saved
+answer). The plugin sets no local limit and cannot read the balance; it shows the exact numeric `maxCredits` bound before
+the person decides.
 
-Each of the five calls is also a `spend` action, in a `plan_*` and a `commit_*` pair. The preview writes nothing, calls
-neither Tavily nor its MCP server, and answers the exact call, the account it bills, what changes and the credit cost.
-The commit takes only the `planId` the preview answered, revalidates every parameter, and spends the credits then, so a
-person confirms a call and its cost before anything is billed.
+The preview writes nothing, calls neither Tavily nor its MCP server, and answers the exact call, the account it bills,
+what changes and a structured `cost` object: `kind: "provider-credits"`, `unit: "credits"`, a numeric `maxCredits`
+bound, a `summary` sentence, `price: { status: "unknown", usdPerCredit: null, note }` and
+`schedule: { status: "unverified", source: null, retrievedOn: null, note }`. Credits are provider units, never converted
+to US dollars; no USD price per credit is recorded in this repository, and the credit rates below have no recorded
+Tavily pricing URL or retrieval date. Treat that credit schedule as unverified and confirm it against Tavily's current
+pricing before live use. The commit takes only the `planId` the preview answered, recomputes and checks the reviewed
+call, cost, parties and summary against the stored plan, and only then spends the credits. Each commit method carries
+`effect: "ask"`, so it asks for permission even at `access: "all"`; `ask-changes` also asks, and `read-only` turns every
+commit off. That permission prompt is not a spending confirmation: show the preview's structured `maxCredits` bound
+first. `executionTimeoutMs` bounds the time, not the cost. The contract register consumes a commit's plan before its
+handler runs, so a refusal inside the commit guard stops the provider call after plan consumption.
 
-| Tool | Cost per call |
+Paid Extract, Map and Crawl always request Tavily's credit usage report: `include_usage: true` is set in the exact call
+automatically, and an explicit `include_usage: false` is refused with `INPUT_INVALID` rather than silently ignored. After
+the provider call, every commit reads a whole-number `usage.credits` from the provider result and reconciles it against
+the previewed `maxCredits` bound. A reported value from 0 through `maxCredits` is returned in the commit answer as
+`usage: { source: "provider-reported", unit: "credits", credits, maxCredits, withinBound: true, hostSettlement:
+"not-claimed" }`. An above-bound value is returned with `withinBound: false`; when usage is missing or unusable, the
+result is returned without `usage`. The consumed plan is not executable again. This is provider-reported reconciliation against the
+preview bound, not host-authoritative billing settlement: the host journal must retain its reservation and reconcile
+the final charge from upstream evidence.
+
+A plan is single use. A repeated commit of a completed plan answers the first result; after a timeout, cancellation or
+other uncertain outcome it returns `PLAN_USED` and never dispatches a second call. The plugin has no automatic retry:
+read status and check Tavily usage for the account before planning a new call.
+
+Each preview and its result are kept in a local SQLite file, `opencode/plugin-data/tavily/execution.sqlite` in the
+person's data folder (`$XDG_DATA_HOME`, otherwise `~/.local/share`), readable only by that account. It holds the whole
+preview, with query text, URLs and attached file names and data and whatever the question shortens, and no sign-in token
+or key. A plan stays valid for 15 minutes, including after a restart, and committing it asks as always; an uncommitted
+preview is deleted at the next preview after its 15 minutes, but a restart or a late commit attempt can keep it for
+seven more days, a finished one is removed after seven days, and an uncertain one is kept so nothing is sent twice.
+
+| Tool | Credit schedule per call (unverified) |
 |---|---|
-| Search | 1 credit (basic, fast, ultra-fast), 2 (advanced) |
+| Search | 1 credit (basic, fast, ultra-fast), 2 (advanced); unset may choose advanced, so budget 2 |
 | Extract | 1 per 5 pages read (basic), 2 per 5 (advanced); failed pages are free |
 | Map | 1 per 10 pages found, 2 per 10 with instructions |
 | Crawl | map's cost plus extract's for each page read |
-| Research | 4-110 credits (mini), 15-250 (pro) per task |
+| Research | 4-110 credits (mini), 15-250 (pro) per task; auto budgets 250 |
 
-`status` and `probe` cost nothing. `include_usage: true` on Extract, Map and Crawl reports the credits a call used.
-Tavily's own tool documentation is the contract for what each field does; this table is what each call is billed at.
+`status`, `accounts_list` and `probe` cost nothing, read no web content and make no provider call. Their answers carry no
+cost field. The `plan_*` previews also spend nothing and call no provider. The credit schedule above is not a verified
+price list, and the plugin never converts credits to dollars.
 
 ## Access and confirmation
 
 `access` is the ceiling, and the contract's `access` module turns it into OpenCode permission rules for every agent: a
-`read` runs at every level, any other class asks under `ask-changes` and is off under `read-only`. The five tools are
-`write`, so they follow that rule, per alias. A tool Tavily adds later matches `mcp:*`, also `write`, until a release
-reviews it. The five action commits are `write` too, and their previews are `read`.
+`read` runs at every level, any other class asks under `ask-changes` and is off under `read-only`. All five raw
+pass-through rows are `write` with `effect: "ask"`: a direct call asks every time with required metadata and `"price
+unknown"` cost (and is refused under `read-only`), and no `mcp:*` wildcard row is declared. The five action commits are
+`write` with `effect: "ask"`, and their previews are `read`; each action's `effects` is `["spend"]`. A commit asks once
+in total and runs its own inner call once through `createMcpActionAllowance`.
 
 A commit takes only `{ planId }`. The register mints that id when the preview answers, keeps the preview's own output,
 resolves the account from the stored plan, and refuses a second commit of the same id by replaying the first answer
-rather than running the tool again. The commit revalidates the plan's method, account, tool, trust mark, parameters,
-parties, sentences and cost, so a plan another action answered, another alias made, or whose parameters changed is
-`PLAN_INVALID` before anything spends. A commit runs Tavily's own tool through OpenCode's executor, so the session's
-rules and the person's saved approvals apply to it as they do to a direct call.
+rather than running the tool again. The commit recomputes the exact provider call, reviewed output, parties, summary
+and cost from the stored parameters and requires them to match the preview, so a plan another action answered, another
+alias made, or whose parameters, cost, parties or summary changed is `PLAN_INVALID` before anything spends. The commit
+runs Tavily's own tool through OpenCode's executor with those exact parameters, so the session's rules and the person's
+saved approvals apply to it. A timeout, cancellation or other failure that does not confirm whether the call ran is
+reported as uncertain and is never retried automatically.
 
 ## Redaction
 

@@ -3,16 +3,17 @@
  * default, and one `register` call.
  *
  * `register` wires every door from `handlers`, resolves accounts, generates the access rules and builds the bus writer.
- * This file never calls `ctx.tool`, `ctx.rpc` or `ctx.permission` itself.
+ * This file never calls `ctx.tool` or `ctx.rpc`; it only installs the raw-write permission hook.
  */
 import { Plugin } from "@opencode/plugin"
-import { createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
+import { accountsOf, createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { assertHost, createMcpActionAllowance, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { registerMcpAccounts } from "./accounts.ts"
 import { grantWiringFor } from "./grant.ts"
 import { handlersFor } from "./handlers/index.ts"
 import { manifest, packageName, version } from "./manifest.ts"
 import { pluginOptions } from "./options.ts"
+import { mcpRoutesFor } from "./mcp-routes.ts"
 import { readSkills, registerSkills } from "./skills.ts"
 import { applyWebsearchDefault } from "./websearch.ts"
 
@@ -35,6 +36,9 @@ export default Plugin.define({
 
     // One account recorder for the plugin's life: every status list gives it its accounts' states.
     const accountEvents = createAccountTelemetry(manifest, { version })
+    const plan = accountsOf(manifest, options)
+    const aliases = plan.ok ? plan.value.accounts.map((account) => account.alias) : []
+    const mcpAllowance = createMcpActionAllowance({ plugin: manifest.plugin.name, aliases, manifest, routes: mcpRoutesFor(aliases) })
 
     const handlers = handlersFor({
       manifest,
@@ -43,6 +47,7 @@ export default Plugin.define({
       options,
       mcp: context.mcp,
       tool: context.tool,
+      mcpAllowance,
       integration: context.integration,
       accountProblems: accounts.problems,
       accountEvents,
@@ -52,9 +57,10 @@ export default Plugin.define({
       // A commit that carries a host-signed grant is verified here; a commit from a person's ask needs no key.
       ...(grant === undefined ? {} : { grant }),
       telemetry: { version },
+      mcpGuard: mcpAllowance,
     })
 
-    const stops: (() => Promise<void>)[] = [() => accounts.dispose()]
+    const stops: (() => Promise<void>)[] = [() => accounts.dispose(), () => registration.dispose()]
     try {
       const skillsRegistration = await registerSkills(context, skills)
       stops.push(() => skillsRegistration.dispose())
@@ -65,10 +71,8 @@ export default Plugin.define({
       }
     } catch (error) {
       await disposeAll(stops)
-      await registration.dispose().catch(() => undefined)
       throw error
     }
-    stops.push(() => registration.dispose())
     return () => disposeAll(stops)
   },
 })

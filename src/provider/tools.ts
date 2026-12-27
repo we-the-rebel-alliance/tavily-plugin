@@ -2,16 +2,20 @@
  * Tavily's own MCP tool, run through OpenCode's executor for the alias's server.
  *
  * The vendor's server owns every tool, and OpenCode owns the sign-in: this module finds the tool OpenCode lists for the
- * alias's server (`tavily_tavily_search` for `default`, `tavily-work_tavily_search` for `work`) and runs it with the
- * calling session's own context, so the person's rules for that tool apply to the inner call as they do to a direct
- * one. The plugin never sees a token and never calls Tavily itself.
+ * alias's server (`tavily_tavily_search` for `default`, `tavily-work_tavily_search` for `work`) and runs it for one
+ * confirmed plan commit with the calling session's own context, under a fresh inner call id dispatched to the
+ * raw-write guard. A direct raw call asks every time (and is refused under `read-only`), while a commit asks once in
+ * total and allows its own fresh inner call once. The plugin never sees a token and never calls Tavily itself.
  *
  * A server that needs a sign-in, a tool the server does not list, and a refused or failed call are each a contract
  * refusal with one next step, and never a passed-through message from the vendor.
  */
+import { randomUUID } from "node:crypto"
 import type { Plugin } from "@opencode/plugin"
+import { toolAction } from "@we-the-rebel-alliance/plugin-contract/access"
 import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import { declined, refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
+import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { McpActionAllowance } from "@we-the-rebel-alliance/plugin-contract/register"
 import { findServer, serverEntries, serverName, signalFor, type ServerEntry, type ServerList } from "./client.ts"
 
 /** The host's tool list, which is where OpenCode's executors for the alias's MCP server are. */
@@ -47,8 +51,14 @@ function textOf(content: unknown): string {
 
 /** The one line a person reads, redacted and cut to the contract's reason bound. */
 function lineOf(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
   return redactReason(text.split("\n", 1)[0] ?? "no message")
+}
+
+/** Whether a call failed without a confirmed outcome, so it must not be retried automatically. */
+function isUncertain(error: unknown, line: string): boolean {
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) return true
+  return /\btimeout\b|timed out|\bETIMEDOUT\b|\bdeadline\b|\babort(?:ed)?\b|\b5\d\d\b/i.test(line)
 }
 
 /** The error tag OpenCode's own permission gate throws when it blocks, declines or corrects a call. */
@@ -71,13 +81,13 @@ function isPermissionDenial(error: unknown, line: string): boolean {
   return [...PERMISSION_DENIALS].some((tag) => line.startsWith(tag))
 }
 
-/** The executor context OpenCode's MCP tool expects, from the method call that is running. */
-function contextOf(call: ToolCall): never {
+/** The executor context OpenCode's MCP tool expects, with the fresh inner call id the raw-write guard dispatched. */
+function contextOf(call: ToolCall, id: string): never {
   return {
     sessionID: call.sessionID,
     agent: call.agent,
     messageID: call.messageID,
-    id: call.id,
+    id,
     signal: call.signal,
     progress: call.progress,
   } as never
@@ -88,12 +98,12 @@ function stateRefusal(name: string, entry: ServerEntry | undefined): never {
   const signal = signalFor(entry)
   if (signal.state === "needs_sign_in") {
     throw new RegisterError(
-      refusal("NEEDS_SIGN_IN", `the ${name} server needs a Tavily sign-in`, "Sign in to that account through OpenCode's MCP sign-in, then plan the call again."),
+      refusal("NEEDS_SIGN_IN", `the ${name} server needs a Tavily sign-in`, "Sign in to that account through OpenCode's MCP sign-in, then plan a new call."),
     )
   }
   const reason = signal.state === "error" ? `: ${signal.reason}` : ""
   throw new RegisterError(
-    refusal("UNAVAILABLE", `the ${name} server cannot answer now${reason}`, "Read status, then plan the call again once the alias is ready."),
+    refusal("UNAVAILABLE", `the ${name} server cannot answer now${reason}`, "Read status, then plan a new call once the alias is ready."),
   )
 }
 
@@ -112,6 +122,7 @@ export async function callTavilyTool(
   tool: string,
   input: Readonly<Record<string, unknown>>,
   call: ToolCall,
+  mcpAllowance?: McpActionAllowance,
 ): Promise<ToolAnswer> {
   const name = serverName(plugin, alias)
   const entries = await serverEntries(mcp).catch(() => [] as readonly ServerEntry[])
@@ -123,29 +134,47 @@ export async function callTavilyTool(
   const executor: ListedTool | undefined = listed.find((candidate) => candidate.id === id)
   if (executor === undefined) {
     throw new RegisterError(
-      refusal("UNAVAILABLE", `the ${name} server lists no ${tool}`, "Read status, then try again; if the tool stays missing, update the plugin."),
+      refusal("UNAVAILABLE", `the ${name} server lists no ${tool}`, "Read status; if the tool stays missing, update the plugin."),
     )
   }
 
-  call.signal.throwIfAborted()
+  const uncertain = (line: string) =>
+    new RegisterError(
+      refusal(
+        "UNAVAILABLE",
+        `Tavily's ${tool} did not confirm whether it ran${line === "" ? "" : `: ${line}`}`,
+        "The outcome may be uncertain; do not retry automatically. Read status and check Tavily usage for that account before planning a new call.",
+      ),
+    )
+  if (call.signal.aborted) throw uncertain("")
+
+  const innerId = `call_${randomUUID()}`
+  const release = mcpAllowance?.dispatch(innerId, toolAction(name, tool))
   let result: Awaited<ReturnType<ListedTool["execute"]>>
   try {
-    result = await executor.execute(input as never, contextOf(call))
+    result = await executor.execute(input as never, contextOf(call, innerId))
   } catch (error) {
-    if (call.signal.aborted) {
-      throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} was cancelled before it answered`, "Plan the call again when you are ready to spend the credits."))
-    }
+    if (call.signal.aborted) throw uncertain("the call was cancelled")
     const line = lineOf(error)
     if (isPermissionDenial(error, line)) {
-      throw new RegisterError(declined(`Tavily's ${tool} was not run: the session's rules refused it (${line})`))
+      throw new RegisterError(
+        refusal(
+          "PERMISSION_DENIED",
+          `Tavily's ${tool} was not run: the host's nested permission check refused it (${line})`,
+          "Tell the person it was not done and do not work around the refusal; plan the call again through its declared plan and commit.",
+        ),
+      )
     }
     if (/\b(?:401|403)\b|authori[sz]|forbidden|sign.?in/i.test(line)) {
-      throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan the call."))
+      throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan a new call."))
     }
     if (/rate.?limit|too many requests|\b429\b/i.test(line)) {
-      throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait a minute, then plan the call again."))
+      throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait before planning a new call; no automatic retry is made."))
     }
-    throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} failed: ${line}`, "Try again; if it keeps failing, read the plugin's status."))
+    if (isUncertain(error, line)) throw uncertain(`the call timed out or ended without an answer: ${line}`)
+    throw uncertain(line)
+  } finally {
+    release?.()
   }
   return { ...(result.output === undefined ? {} : { output: result.output }), text: textOf(result.content) }
 }

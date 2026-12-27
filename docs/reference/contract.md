@@ -5,10 +5,15 @@ What this repository is for, what it is not for, what it publishes, what it cons
 asks every repository to state the same five lines; this page is the full version.
 
 - **For:** a person who asks an OpenCode agent about the live web, and the teams whose agents search, read pages, map
-  and crawl sites, and write cited research with a Tavily plan. Tavily's hosted MCP server owns the five tools and the
-  sign-in; the plugin adds one MCP server per account alias, the `status` and `probe` reads, preview-then-commit spend
-  actions over every billed call, and the access rules. Every tool call spends Tavily credits, and the plugin sets no
-  spending limit.
+  and crawl sites, and write cited research with a Tavily plan. Tavily's hosted MCP server owns the five provider tools
+  and the sign-in; the plugin adds one MCP server per account alias, the `status` and `probe` reads, bounded
+  preview-then-commit spend actions over every paid call, and the access rules. Direct calls to the five action-backed
+  raw tools ask every time (and are refused under `read-only`); a planned commit shows more before the person decides,
+  asks once in total, and runs on plain OpenCode after confirmation. Every committed paid call spends Tavily credits; the
+  preview exposes a structured numeric `maxCredits` bound with an unknown USD price and an unverified credit schedule,
+  the plugin sets no local spending limit, credits are never converted to dollars, and when Tavily returns
+  `usage.credits`, the commit returns it reconciled with the bound (`withinBound: false` when over bound) without
+  claiming host-authoritative settlement.
 
 - **Not for:** the contract between a plugin and its host, which
   [`plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) holds; Tavily's account console, plans
@@ -16,23 +21,22 @@ asks every repository to state the same five lines; this page is the full versio
   other software to import or call, which no repository here holds. This repository is Tavily's tools for an OpenCode
   session alone.
 
-- **Publishes:** a GitHub Release for each `v<version>` tag, holding:
+- **Publishes:** a GitHub Release for each version tag, holding:
 
-  - the packed plugin tarball, whose manifest `capabilities.version` is 1 and which is built on plugin-contract v0;
-  - `conformance.json`, the plugin-contract v0 conformance report;
+  - the packed plugin tarball, whose manifest `capabilities.version` is 2 and which is built on `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1;
+  - `conformance.json`, the `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1 conformance report;
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
-  Nothing is published to npm; a consumer installs the tarball or pins the tag, as
-  `github:we-the-rebel-alliance/tavily-plugin#v0.0.13` does. The docs site is published separately to GitHub Pages from
+  Nothing is published to npm; a consumer installs the tarball or pins its tag, for example
+  `github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta`. The docs site is published separately to GitHub Pages from
   `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
 
-  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta,
-    pinned in `package-lock.json` to commit `06404083bb6a9f201e05c95410afefcbee0ca570`. It is a development
+  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10` (pinned in `package-lock.json`). It is a development
     dependency; the contract modules the plugin uses are bundled into `dist/index.js`.
-  - OpenCode's `@opencode/plugin` 2.6.4 host API, pinned exactly in `devDependencies`; the plugin accepts hosts from
-    2.4.5 to below 2.6.0 and is tested on 2.6.4.
+  - OpenCode's `@opencode/plugin` 2.6.7 host API, pinned exactly in `devDependencies`; the plugin is made
+    for OpenCode 2.6.7, and `status` reports any other version as untested.
   - Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/`, with OAuth, which carries no version pin.
 
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
@@ -41,5 +45,5 @@ asks every repository to state the same five lines; this page is the full versio
 ## The line in code
 
 From `plugin-contract` it takes the manifest shape, the accounts module, the error table and the one `register` call,
-all bundled at build time. From OpenCode it takes only the public `@opencode/plugin` 2.6.4 API. It imports no host or
+all bundled at build time. From OpenCode it takes only the public `@opencode/plugin` 2.6.7 API. It imports no host or
 app internals and has no runtime dependency.

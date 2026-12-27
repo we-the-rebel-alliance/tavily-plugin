@@ -16,7 +16,7 @@ test("the package and the manifest share one name and version", () => {
   assert.equal(packageName, "@we-the-rebel-alliance/tavily-plugin")
   assert.equal(manifest.plugin.name, "tavily")
   assert.equal(packageName, `@we-the-rebel-alliance/${manifest.plugin.name}-plugin`)
-  assert.equal(version, "0.0.13")
+  assert.equal(version, "0.0.0-beta")
   assert.equal(checkManifest(manifest).ok, true)
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })
@@ -26,12 +26,14 @@ test("the plugin declares no sources and no bus event, and its five actions spen
   assert.deepEqual(manifest.events, {})
   assert.equal(manifest.actions.length, 5)
   for (const action of manifest.actions) {
-    assert.equal(action.effect, "spend")
+    assert.deepEqual(action.effects, ["spend"])
     assert.equal(action.reversible, false)
   }
-  assert.equal(hostInRange("2.6.4"), true)
-  assert.equal(hostInRange("2.5.1"), true)
-  assert.deepEqual(manifest.plugin.host, { opencode: ">=2.5.1 <2.7.0", tested: ["2.6.4"] })
+  assert.equal(hostInRange("2.6.7"), true)
+  assert.equal(hostInRange("2.6.6"), false)
+  assert.equal(hostInRange("2.6.4"), false)
+  assert.equal(hostInRange("2.5.1"), false)
+  assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
 })
 
 test("accounts are held by the vendor's MCP server, one empty profile per alias", () => {
@@ -44,7 +46,7 @@ test("accounts are held by the vendor's MCP server, one empty profile per alias"
 
 test("every callable is classified, including the pass-through tools", () => {
   const pairs = TOOLS.flatMap((tool) => [`plan_${tool.replace("tavily_", "")}`, `commit_${tool.replace("tavily_", "")}`])
-  assert.deepEqual(Object.keys(manifest.methods), ["status", "accounts_list", "probe", ...pairs, ...TOOLS.map((tool) => `mcp:${tool}`), "mcp:*"])
+  assert.deepEqual(Object.keys(manifest.methods), ["status", "accounts_list", "probe", ...pairs, ...TOOLS.map((tool) => `mcp:${tool}`)])
   assert.deepEqual(item("status"), { class: "read", accounts: "none" })
   assert.deepEqual(item("accounts_list"), { class: "read", accounts: "none" })
   assert.deepEqual(item("probe"), { class: "read", accounts: "optional" })
@@ -52,12 +54,14 @@ test("every callable is classified, including the pass-through tools", () => {
     const name = tool.replace("tavily_", "")
     assert.deepEqual(item(`plan_${name}`), { class: "read", accounts: "optional", plans: true })
     // A commit takes only { planId }: the register resolves its account from the stored plan, so it declares none.
-    assert.deepEqual(item(`commit_${name}`), { class: "write", accounts: "none", operations: [tool], commits: `plan_${name}` })
+    assert.deepEqual(item(`commit_${name}`), { class: "write", accounts: "none", operations: [tool], commits: `plan_${name}`, effect: "ask" })
+    assert.equal(item(`commit_${name}`).effect, "ask", `${name} commit asks for explicit confirmation even at access all`)
   }
   for (const tool of TOOLS) {
     assert.deepEqual(item(`mcp:${tool}`), { class: "write", accounts: "optional", operations: [tool], effect: "ask" })
   }
-  assert.deepEqual(item("mcp:*"), { class: "write", accounts: "optional", effect: "ask" })
+  assert.equal(manifest.methods["mcp:*"], undefined)
+  for (const tool of TOOLS) assert.equal(item(`mcp:${tool}`).effect, "ask", "action-backed raw tools ask in the manifest while the raw-write hook denies a direct call")
   for (const entry of Object.values(manifest.methods)) assert.equal(entry.pinned, undefined)
 })
 
