@@ -24,7 +24,7 @@ OpenCode's MCP sign-in.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.1",
       "options": {
         "access": "ask-changes",
         "accounts": {
