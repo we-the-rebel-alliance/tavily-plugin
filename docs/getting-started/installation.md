@@ -10,10 +10,10 @@
 ## Install a release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.1
 ```
 
-`v0.0.0-beta` is a beta release for OpenCode 2.6.7. A Git install does not update by itself: remove the exact tag you
+`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7. A Git install does not update by itself: remove the exact tag you
 installed and add the next one. Start a new OpenCode session after the install.
 
 The plugin is made for OpenCode `2.6.7`; another version still starts and `status` reports it as untested. Only a

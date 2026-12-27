@@ -17,7 +17,7 @@ test("status names the plugin, the host and both accounts, and costs nothing", a
   assert.deepEqual(Object.keys(answer).sort(), [...STATUS_KEYS].sort())
   assert.equal(answer.cost, undefined)
   assert.equal(answer.name, "tavily")
-  assert.equal(answer.version, "0.0.0-beta")
+  assert.equal(answer.version, "0.0.0-beta.1")
   assert.deepEqual(answer.host, { version: "2.6.7", range: "2.6.7", tested: [], note: "OpenCode 2.6.7 is the supported target for tavily, and has not been recorded as tested yet." })
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
