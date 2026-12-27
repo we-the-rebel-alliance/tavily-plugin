@@ -83,9 +83,9 @@ with its previewed bound as provider-reported evidence.
   plans and billing, which Tavily itself holds; or a Tavily client library, CLI or MCP server for other software to
   import or call, which no repository here holds. This repository is Tavily's tools for an OpenCode session alone.
 - **Publishes:** a GitHub Release for each version tag with the packed plugin tarball (manifest capabilities
-  version 2, on `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.2), its conformance report and `SHA256SUMS`; nothing to npm. The
-  docs site is published separately to GitHub Pages from `master`. `v0.0.0-beta.2` is a beta release for OpenCode 2.6.7.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`, pinned by tag in `package.json` and bundled
+  version 2, on `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.3), its conformance report and `SHA256SUMS`; nothing to npm. The
+  docs site is published separately to GitHub Pages from `master`. `v0.0.0-beta.3` is a beta release for OpenCode 2.6.7.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`, pinned by tag in `package.json` and bundled
   into `dist/index.js`; OpenCode's plugin API from the host; and Tavily's hosted MCP server at
   `https://mcp.tavily.com/mcp/` with OAuth, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
@@ -95,7 +95,7 @@ with its previewed bound as provider-reported evidence.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.2/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.3/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval. The sidecar explains
 `openid` and `offline_access`; the host shows requested scopes at review and only verified grants after a fresh probe, with
 unknown scope text verbatim. `probe` itself claims no scopes and reports OpenCode's connection with `verified: false`.
@@ -134,7 +134,7 @@ unknown scope text verbatim. `probe` itself claims no scopes and reports OpenCod
 Stock OpenCode, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.2
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.3
 opencode
 ```
 
