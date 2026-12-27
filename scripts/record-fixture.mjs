@@ -4,14 +4,14 @@
 //
 // There is no live Tavily account on this machine, so nothing here is a live capture: the aliases `work` and
 // `personal` are invented, both MCP servers answer `connected` from an in-memory list, and every Tavily tool answers a
-// synthetic result from an in-memory tool list. The fixture says so in its `$comment`. `plugin-kit record --check`
-// redacts and checks it like any recording.
+// synthetic result, including synthetic provider-reported credit usage, from an in-memory tool list. The fixture says
+// so in its `$comment`. `plugin-kit record --check` redacts and checks it like any recording.
 //
 // accounts.cursors is empty because the plugin has no cursor-bearing read: it declares no source. That is an honest
 // gap against the kit's accounts checks, not a missing recording, and it is reported as a contract issue.
 //
 // Every spend action is recorded twice: the preview that answers its plan, and the commit that runs it, so the fixture
-// shows both halves of the confirm-then-commit flow. The grants are one valid grant and #40's four refusals, signed by a
+// shows both halves of the confirm-then-commit flow. The grants are one valid grant and the contract's four refusals, signed by a
 // fresh key this script generates and never writes anywhere: the fixture carries the public key and the signed cases.
 import { generateKeyPairSync } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -20,7 +20,6 @@ import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { manifest, packageName } from "../src/manifest.ts"
 import { ACTIONS } from "../src/handlers/actions.ts"
-import { handlersFor } from "../src/handlers/index.ts"
 import { OPTIONS, run, runtimeFor } from "../test/support/runtime.ts"
 
 const plan = accountsOf(manifest, OPTIONS)
@@ -61,37 +60,8 @@ for (const action of ACTIONS) {
   const input = ACTION_INPUTS[action.id]
   if (input === undefined) throw new Error(`no recorded input for ${action.id}`)
   const runtime = runtimeFor()
-  const table = handlersFor(runtime)
-  const preview = await table[action.plan].run(input, {
-    sessionID: "ses_fixture",
-    agent: "build",
-    messageID: "msg_fixture",
-    id: "call_fixture",
-    signal: new AbortController().signal,
-    progress: async () => undefined,
-    account: "work",
-    traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-    bus: { name: "tavily", emit: async () => ({ ok: true }) },
-    unguardedAgents: async () => ({ ok: true, agents: [] }),
-    door: "tool",
-  })
-  const commit = await table[action.commit].run(
-    { planId: "plan_fixture" },
-    {
-      sessionID: "ses_fixture",
-      agent: "build",
-      messageID: "msg_fixture",
-      id: "call_fixture_commit",
-      signal: new AbortController().signal,
-      progress: async () => undefined,
-      account: "work",
-      traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-      bus: { name: "tavily", emit: async () => ({ ok: true }) },
-      unguardedAgents: async () => ({ ok: true, agents: [] }),
-      plan: { ...preview, planId: "plan_fixture" },
-      door: "tool",
-    },
-  )
+  const preview = await run(runtime, action.plan, input, "work")
+  const commit = await run(runtime, action.commit, { planId: "plan_fixture" }, "work", { plan: { ...preview, planId: "plan_fixture" } })
   actions.push({
     id: action.id,
     preview: { answer: { output: preview.output, reaches: preview.reaches, changes: preview.changes, cost: preview.cost, trust: preview.trust } },
@@ -174,7 +144,7 @@ const heldRpc = (() => {
 
 const fixture = {
   $comment:
-    "Recorded from the plugin's synthetic two-alias runtime through its own handlers; the provider answers are synthetic, not a live Tavily recording. The aliases work and personal are invented, both MCP servers answer connected from an in-memory list, and every Tavily tool answers a synthetic result from an in-memory tool list, so no credit was spent. accounts.real: true means the conformance kit runs the two-account cases against the real host, not that a provider was read. accounts.cursors is empty because the plugin has no cursor-bearing read (it declares no source), which is a known gap the kit reports rather than something a fixture can invent. The grants are signed by a key this script generated and discarded: the fixture carries the public key and the five cases only.",
+    "Recorded from the plugin's synthetic two-alias runtime through its own handlers; the provider answers are synthetic, not a live Tavily recording. The aliases work and personal are invented, both MCP servers answer connected from an in-memory list, and every Tavily tool answers a synthetic result, including synthetic provider-reported credit usage, from an in-memory tool list, so no credit was spent. The preview cost is a structured numeric maxCredits bound with unknown USD price and unverified credit schedule provenance, never a currency conversion. accounts.real: true means the conformance kit runs the two-account cases against the real host, not that a provider was read. accounts.cursors is empty because the plugin has no cursor-bearing read (it declares no source), which is a known gap the kit reports rather than something a fixture can invent. The grants are signed by a key this script generated and discarded: the fixture carries the public key and the five cases only.",
   plugin: packageName,
   namespace: manifest.plugin.summary,
   accounts: {

@@ -38,23 +38,38 @@ plugin-contract · MCP · OpenMono docs
 
 Tavily's hosted MCP server gives OpenCode five web tools: search, page extraction, site maps, site crawls and cited
 research, and this plugin connects them on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract),
-with one Tavily account per alias, the `status` and `probe` reads, preview-then-commit spend actions over every billed
-call, and the access rules. It is for a person who asks an agent about the live web, and for the teams whose agents
-search, read and research with a Tavily plan. Every tool call spends Tavily credits, and the plugin sets no spending
-limit.
+with one Tavily account per alias, the free `status`, `accounts_list` and `probe` reads, bounded preview-then-commit
+spend actions over every paid call, and the access rules. On stock OpenCode, `status`, `accounts_list`, `probe`, all
+five `plan_*` previews and every `commit_*` action work through the contract's permission ask and plugin-local journal.
+Each preview carries the contract's unknown-price shape `{ kind: "unknown", unit: "credits", limit, note }` and never a
+zero-dollar placeholder; every commit asks freshly with `metadata: { required: true, input }` and no saved answer. The
+five action-backed vendor tools ask every time on direct calls (and are refused under `read-only`); a planned commit
+shows more before the person decides, asks once in total, and runs its own vendor tool under a fresh inner call id.
+The plugin is for a person who asks an agent about the live web, and for the teams whose agents search, read
+and research with a Tavily plan. Every committed paid call spends Tavily credits, the plugin sets no local spending
+limit, credits are never converted to dollars, and when Tavily reports `usage.credits`, the commit returns it reconciled
+with its previewed bound as provider-reported evidence.
 
 ## What it does
 
-- **Searches the web, or one site.** `tavily_search` answers a query with ranked results and excerpts, and can keep to
-  named domains.
-- **Reads pages.** `tavily_extract` returns a page's content, including script-heavy pages and PDFs, for one URL or
-  several, and can keep the passages that match a query.
-- **Maps a site.** `tavily_map` lists a site's URLs without reading them, narrowed by path or instructions.
-- **Crawls a site.** `tavily_crawl` reads a site's pages, with a limit on how many.
-- **Writes a cited report.** `tavily_research` searches many sources and answers with citations, in minutes.
+- **Searches the web, or one site.** `plan_search` previews a `tavily_search` query with ranked results and excerpts,
+  optionally kept to named domains; `commit_search` runs the confirmed call.
+- **Reads pages.** `plan_extract` previews a `tavily_extract` read of one URL or several, including script-heavy pages
+  and PDFs, optionally keeping the passages that match a query; `commit_extract` runs it.
+- **Maps a site.** `plan_map` previews a `tavily_map` list of a site's URLs without reading them, narrowed by path or
+  instructions; `commit_map` runs it.
+- **Crawls a site.** `plan_crawl` previews a `tavily_crawl` read of a site's pages with a limit; `commit_crawl` runs it.
+- **Writes a cited report.** `plan_research` previews a `tavily_research` report from many sources with citations,
+  including optional base64 `files` whose names and sizes appear first in the preview; `commit_research` runs it.
 - **Previews every billed call.** `plan_search`, `plan_extract`, `plan_map`, `plan_crawl` and `plan_research` show the
-  exact Tavily call, the account it bills and its credit cost, and write nothing; `commit_search` and the rest run the
-  one call the person confirmed, under a single-use plan.
+  exact Tavily call, the account it bills and the contract's unknown-price `cost` with a numeric credit limit, marking
+  the USD price unknown and the credit schedule unverified, and write nothing; `commit_search` and the rest run the one
+  call the person confirmed, under a single-use plan. Extract, Map and Crawl accept HTTP and HTTPS addresses and request
+  Tavily's usage report; when Tavily returns a whole-number `usage.credits`, the commit returns it reconciled with the
+  bound (`withinBound` records whether it stayed within it). When `usage` is absent or unusable, the commit returns the
+  result without `usage`. Direct calls to the five action-backed vendor tools ask every time (and are refused under
+  `read-only`); a planned commit shows more before the person decides, asks once in total, and runs its own fresh inner
+  call once.
 - **Keeps several accounts apart.** Each alias is its own MCP server and sign-in, and `status` reports every alias's
   state beside one next step.
 
@@ -67,13 +82,12 @@ limit.
 - **Not for:** the contract between a plugin and its host, which `plugin-contract` holds; Tavily's account console,
   plans and billing, which Tavily itself holds; or a Tavily client library, CLI or MCP server for other software to
   import or call, which no repository here holds. This repository is Tavily's tools for an OpenCode session alone.
-- **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
-  version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm. The
-  docs site is published separately to GitHub Pages from `master`.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta, pinned in `package-lock.json` at commit
-  `06404083bb6a9f201e05c95410afefcbee0ca570`; OpenCode's `@opencode/plugin` 2.6.4 host API, accepted from 2.4.5 to
-  below 2.6.0; and Tavily's hosted MCP server at `https://mcp.tavily.com/mcp/` with OAuth, which carries no version
-  pin.
+- **Publishes:** a GitHub Release for each version tag with the packed plugin tarball (manifest capabilities
+  version 2, on `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1), its conformance report and `SHA256SUMS`; nothing to npm. The
+  docs site is published separately to GitHub Pages from `master`. `v0.0.0-beta` is a beta release for OpenCode 2.6.7.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`, pinned by tag in `package.json` and bundled
+  into `dist/index.js`; OpenCode's plugin API from the host; and Tavily's hosted MCP server at
+  `https://mcp.tavily.com/mcp/` with OAuth, which carries no version pin.
 - **Run by:** the OpenCode hosts that install it from its release tag: a hosted OpenCode fleet, which pins a curated
   release, and a person's OpenCode. `deploy` does not run it.
 
@@ -81,41 +95,52 @@ limit.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta/docs/reference/presentation.md).
-The host chooses an available account method and verifies the selected account after approval.
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.1/docs/reference/presentation.md).
+The host chooses an available account method and verifies the selected account after approval. The sidecar explains
+`openid` and `offline_access`; the host shows requested scopes at review and only verified grants after a fresh probe, with
+unknown scope text verbatim. `probe` itself claims no scopes and reports OpenCode's connection with `verified: false`.
 
 ## Highlights
 
-- **Tavily's tools, passed through.** The five tools keep Tavily's own names, schemas and updates; the plugin classifies
-  them for access and neither wraps nor proxies them.
+- **Tavily's tools, guarded raw.** The five provider tools keep Tavily's own names and schemas. Their raw rows ask in
+  the manifest and on every direct call with `metadata: { required: true, input }` and `"price unknown"` cost (and are
+  refused under `read-only`); a planned commit asks once in total and allows its own fresh inner call id once. No
+  `mcp:*` wildcard row is declared; a tool outside those five matches no rule and asks by default.
 - **One alias, one server.** Each account is its own MCP server, `tavily` or `tavily-<alias>`, with its own OAuth and
   its own tool rules.
-- **A billed call asks first.** Every Tavily tool is a `write` with `effect: "ask"`, so a call asks even at
-  `access: "all"`, and `read-only` turns it off.
-- **Five spend actions.** `tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research` are
-  `effect: "spend"` pairs: the preview answers the plan and its credit cost, and the commit runs Tavily's own tool with
-  the parameters the person confirmed.
+- **Bounded paid calls work on stock OpenCode.** The five spend actions are `effects: ["spend"]` pairs: the preview
+  answers the exact call, summary and the contract's unknown-price cost in credits, and the commit declares
+  `effect: "ask"` so it asks freshly with `metadata: { required: true, input }` and no saved answer even at
+  `access: "all"`. The commit recomputes the reviewed fields from the stored plan, runs Tavily's own tool with those
+  exact parameters, reconciles provider-reported `usage.credits` against the bound, and never retries an uncertain
+  outcome automatically. A host-signed grant path stays strictly USD-bounded.
+- **Five spend actions.** `tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research` cover
+  every paid operation; `tavily.research` accepts optional base64 `files` within the plan size limit, listing their names
+  and sizes first in the preview.
 - **Three access levels.** `all`, `ask-changes` and `read-only`, generated into every agent as OpenCode permission
   rules.
 - **No credential in the plugin.** OpenCode holds the OAuth per server; the plugin stores no token and offers no API
   key.
 - **Untrusted by default.** Web content is data: the plugin never puts a tool result in `status` or a preview, a
   commit's answer carries it, and the skills repeat the rule for the model-facing path.
-- **A tested host range.** `>=2.5.1 <2.7.0`, checked before anything registers, with `HOST_UNTESTED` outside it.
-- **One web search default.** `websearch` selects OpenCode's built-in Tavily provider when nothing earlier chose one.
+- **Uncertain means no retry.** A timeout, cancellation or unconfirmed failure is reported as uncertain; the consumed
+  plan cannot be replayed and the plugin never retries automatically.
+- **A beta host target.** OpenCode is the host; the manifest records the beta target release and keeps `tested` empty
+  until a real binary passes. An untested release still starts and reports its untested status.
+- **One web search default.** `websearch` (default `true`) selects OpenCode's built-in Tavily provider when nothing earlier chose one; that built-in search does not go through this plugin's confirmation question.
 
 ## 30-second start
 
-OpenCode `>=2.5.1 <2.7.0`, and a Tavily account.
+Stock OpenCode, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.13
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta
 opencode
 ```
 
 Run `/connect`, choose `tavily` and sign in. Ask the agent for `tools.tavily.status`: it names every alias, its state
 and one next step. [Installation](docs/getting-started/installation.md) has each step, and
-[Quick start](docs/getting-started/quickstart.md) runs the first search.
+[Quick start](docs/getting-started/quickstart.md) explains the preview-then-commit flow and the confirmed paid call.
 
 ## Documentation
 
@@ -155,7 +180,7 @@ licence. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, the conventions and 
 A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the `CHANGELOG.md`
 section. Once it is merged and CI passed, the owner pushes the tag. The Release workflow checks that the tag names the
 package's version, runs the gate, and publishes a GitHub release with the packed tarball, the conformance report and
-`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/tavily-plugin#v<version>`; the steps are in
+`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/tavily-plugin#<tag>`; the steps are in
 [Release](docs/development/release.md).
 
 ## Licence
@@ -187,16 +212,15 @@ MIT. See [LICENSE](LICENSE).
 | `mcp:tavily_map` | write | optional | `tavily_map` |
 | `mcp:tavily_crawl` | write | optional | `tavily_crawl` |
 | `mcp:tavily_research` | write | optional | `tavily_research` |
-| `mcp:*` | write | optional | none |
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
+| Action | Effects | Preview | Commit |
 |---|---|---|---|
 | `tavily.search` | spend | `plan_search` | `commit_search` |
 | `tavily.extract` | spend | `plan_extract` | `commit_extract` |

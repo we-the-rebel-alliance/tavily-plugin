@@ -7,7 +7,7 @@
  */
 import type { AccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
-import type { HandlerTable } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { HandlerTable, McpActionAllowance } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ServerList } from "../provider/client.ts"
 import type { ToolHost } from "../provider/tools.ts"
 import { accountsHandler } from "./accounts.ts"
@@ -29,6 +29,8 @@ export interface HandlerRuntime {
   readonly mcp: ServerList
   /** OpenCode's tool list, where each alias's Tavily tools are: every commit runs one through it. */
   readonly tool: ToolHost
+  /** The shared MCP allowance, so a commit's fresh inner call can run its vendor tool. */
+  readonly mcpAllowance?: McpActionAllowance | undefined
   /** Optional read-only integration connection view for `accounts_list`. */
   readonly integration?: {
     readonly connection?: {
@@ -47,6 +49,11 @@ export function handlersFor(runtime: HandlerRuntime): HandlerTable {
     status: statusHandler(runtime),
     accounts_list: accountsHandler(runtime),
     probe: probeHandler(runtime),
-    ...actionHandlers({ plugin: runtime.manifest.plugin.name, tool: runtime.tool, mcp: runtime.mcp }),
+    ...actionHandlers({
+      plugin: runtime.manifest.plugin.name,
+      tool: runtime.tool,
+      mcp: runtime.mcp,
+      mcpAllowance: runtime.mcpAllowance,
+    }),
   }
 }

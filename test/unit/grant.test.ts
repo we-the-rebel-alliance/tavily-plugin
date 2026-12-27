@@ -105,9 +105,11 @@ test("the wiring reads the host's published key and spends a real grant through 
     const durable = storage()
     const wiring = grantWiringFor({ storage: durable }, "@we-the-rebel-alliance/tavily-plugin", () => NOW)
     assert.ok(wiring !== undefined)
-    const outcome = await verifyGrant(request(signed(privateKey, "jti_wired"), wiring.store, publicKey))
+    const { store } = wiring
+    assert.ok(store !== undefined)
+    const outcome = await verifyGrant(request(signed(privateKey, "jti_wired"), store, publicKey))
     assert.equal(outcome.ok, true, outcome.ok ? "" : outcome.reason)
-    const replay = await verifyGrant(request(signed(privateKey, "jti_wired"), wiring.store, publicKey))
+    const replay = await verifyGrant(request(signed(privateKey, "jti_wired"), store, publicKey))
     assert.equal(replay.ok, false)
     if (!replay.ok) assert.equal(replay.code, "GRANT_REPLAYED")
     assert.ok([...durable.values.keys()].some((key) => key.endsWith("jti_wired")), "the receipt is written under the grant's jti")

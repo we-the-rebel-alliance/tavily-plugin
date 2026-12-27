@@ -9,18 +9,28 @@
  * register resolves the alias from the stored plan, and every commit refuses a plan another action answered or another
  * alias made.
  *
- * The commit runs Tavily's own tool through the host's executor, so the vendor's server still performs the call and the
- * session's rules still apply to it. Every parameter the plan holds is revalidated in the commit and forwarded exactly,
- * so a plan the register accepted can never make a call its own schema refuses. Tavily's answers are untrusted data: a
- * result is passed through untouched, and no answer text reaches a preview.
+ * Every preview answers the contract's unknown-price cost shape `{ kind: "unknown", unit: "credits", limit, note }`
+ * and never a zero-dollar placeholder. On stock OpenCode the register asks the person to confirm each commit with
+ * `metadata: { required: true, input }` and no saved answer. The commit runs Tavily's own tool through the host's
+ * executor under a fresh inner call id, so the vendor's server still performs the call and only the commit's own fresh
+ * call is allowed through the raw-write guard. Every parameter the plan holds is revalidated in the commit and
+ * forwarded exactly, so a plan the register accepted can never make a call its own schema refuses. Tavily's answers
+ * are untrusted data: a result is passed through untouched, and no answer text reaches a preview.
  *
- * The effect is `spend`: every one of these calls uses credits from the signed-in alias, and the plugin sets no limit.
+ * Each action's `effects` is `["spend"]`: every one of these calls uses credits from the signed-in alias, and the plugin
+ * sets no limit. The preview output also keeps a structured `credit_cost` with a numeric `maxCredits` bound in
+ * provider credits, marking the USD price per credit unknown and the credit schedule unverified because this repository
+ * records no pricing URL or retrieval date. Extract, Map and Crawl always request Tavily's usage report; when a
+ * provider result includes a whole-number `usage.credits`, the commit returns it reconciled against `maxCredits`
+ * (`withinBound` records whether it stayed within the bound). When a result has no usable `usage.credits`, the commit
+ * returns the result without `usage` so a paid answer is never discarded.
  */
 import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { COMMIT_INPUT, type MethodCall, type MethodHandler, refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { ServerList } from "../provider/client.ts"
 import { callTavilyTool, type ToolHost } from "../provider/tools.ts"
+import type { McpActionAllowance } from "@we-the-rebel-alliance/plugin-contract/register"
 
 /** The vendor tools this plugin previews and commits, by the name Tavily's server gives each one. */
 const TOOLS = ["tavily_search", "tavily_extract", "tavily_map", "tavily_crawl", "tavily_research"] as const
@@ -124,17 +134,19 @@ function optionalBoolean(input: Readonly<Record<string, unknown>>, key: string):
   return value
 }
 
-/** One HTTPS address of at most `URL_MAX` characters, or a refusal naming it. */
-function httpsUrl(value: unknown, key: string): string {
+/** One HTTP or HTTPS address of at most `URL_MAX` characters, or a refusal naming it. */
+function webUrl(value: unknown, key: string): string {
   const trimmed = stringOf(value, key, URL_MAX)
   let url: URL
   try {
     url = new URL(trimmed)
   } catch {
-    throw invalid(`${key} is not a web address`, `Pass ${key} as an https address, such as https://docs.example.com/guide.`)
+    throw invalid(`${key} is not a web address`, `Pass ${key} as an http or https address, such as https://docs.example.com/guide.`)
   }
-  if (url.protocol !== "https:") throw invalid(`${key} is not an https address`, `Pass ${key} as an https address; Tavily reads a page over TLS only.`)
-  if (url.hostname === "") throw invalid(`${key} names no host`, `Pass ${key} as an https address with a host, such as https://docs.example.com/guide.`)
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw invalid(`${key} is not an http or https address`, `Pass ${key} as an http or https address, such as https://docs.example.com/guide.`)
+  }
+  if (url.hostname === "") throw invalid(`${key} names no host`, `Pass ${key} as an http or https address with a host, such as https://docs.example.com/guide.`)
   if (url.username !== "" || url.password !== "") throw invalid(`${key} carries a sign-in`, `Pass ${key} without a user name or password in the address.`)
   // Characters and encoded bytes are both bounded: a plan stores two copies of the address, and a multibyte address
   // must stay well inside the register's 64 KiB plan limit.
@@ -292,24 +304,33 @@ const EXTRACT_INPUT: JsonSchema = {
       minItems: 1,
       maxItems: URLS_MAX,
       items: { type: "string", minLength: 10, maxLength: URL_MAX },
-      description: `The HTTPS pages to read, 1 to ${URLS_MAX}. Prefer addresses a search returned; a guessed address often fails.`,
+      description: `The HTTP or HTTPS pages to read, 1 to ${URLS_MAX}. Prefer addresses a search returned; a guessed address often fails.`,
     },
     extract_depth: { type: "string", title: "Depth", enum: [...EXTRACT_DEPTHS], description: "advanced for a protected site, a table or embedded content; basic everywhere else." },
     include_images: { type: "boolean", title: "Images", description: "Ask for the images each page carries." },
     format: { type: "string", title: "Format", enum: [...FORMATS], description: "markdown keeps the page's structure; text is plainer and can be slower." },
     include_favicon: { type: "boolean", title: "Favicons", description: "Ask for each page's favicon address." },
     query: { type: "string", title: "Relevant passages", minLength: 1, maxLength: 400, description: "Rerank the page's passages by this query. Leave it out for a table, a list or an API answer, which it can cut short." },
-    include_usage: { type: "boolean", title: "Credit usage", description: "Ask Tavily to report the credits the call used." },
+    include_usage: { type: "boolean", title: "Credit usage", description: "Always on: paid calls request Tavily's credit usage report to reconcile the credits against the previewed bound. Leave it out or pass true." },
   },
   required: ["urls"],
   additionalProperties: false,
 }
 
+/** Paid calls always request provider-reported credit usage; a false request is refused, never silently dropped. */
+function usageRequested(input: Readonly<Record<string, unknown>>): true {
+  if (!Object.hasOwn(input, "include_usage")) return true
+  if (optionalBoolean(input, "include_usage") !== true) {
+    throw invalid("include_usage is false", "Leave include_usage out or pass true; every paid Tavily call requests its credit usage report.")
+  }
+  return true
+}
+
 /** The exact `tavily_extract` arguments for one checked input. */
 function extractCall(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const urls = stringList(input, "urls", URLS_MAX, URL_MAX)
-  if (urls === undefined) throw invalid("urls is missing", `Pass urls as a list of 1 to ${URLS_MAX} https addresses.`)
-  const pages = urls.map((url) => httpsUrl(url, "urls"))
+  if (urls === undefined) throw invalid("urls is missing", `Pass urls as a list of 1 to ${URLS_MAX} http or https addresses.`)
+  const pages = urls.map((url) => webUrl(url, "urls"))
   if (new Set(pages).size !== pages.length) throw invalid("urls repeats a page", "Pass each page once; Tavily would read it twice and bill it twice.")
   if (byteLength(pages) > URLS_BYTES_MAX) {
     throw invalid(`urls is ${byteLength(pages)} bytes of JSON, over ${URLS_BYTES_MAX}`, `Read fewer or shorter pages, so the list takes ${URLS_BYTES_MAX} bytes or fewer.`)
@@ -319,7 +340,6 @@ function extractCall(input: Readonly<Record<string, unknown>>): Record<string, u
   const format = optionalOneOf(input, "format", FORMATS)
   const favicon = optionalBoolean(input, "include_favicon")
   const query = optionalString(input, "query", 400)
-  const usage = optionalBoolean(input, "include_usage")
   return {
     urls: pages,
     ...(depth === undefined ? {} : { extract_depth: depth }),
@@ -327,13 +347,13 @@ function extractCall(input: Readonly<Record<string, unknown>>): Record<string, u
     ...(format === undefined ? {} : { format }),
     ...(favicon === undefined ? {} : { include_favicon: favicon }),
     ...(query === undefined ? {} : { query }),
-    ...(usage === undefined ? {} : { include_usage: usage }),
+    include_usage: usageRequested(input),
   }
 }
 
 /** The parameters `tavily_map` and `tavily_crawl` share. */
 const SITE_PROPERTIES = {
-  url: { type: "string", title: "Address", minLength: 10, maxLength: URL_MAX, description: "The HTTPS address the walk starts from." },
+  url: { type: "string", title: "Address", minLength: 10, maxLength: URL_MAX, description: "The HTTP or HTTPS address the walk starts from." },
   max_depth: { type: "integer", title: "Depth", minimum: 1, maximum: 10, description: "How far from the starting address to explore, in links." },
   max_breadth: { type: "integer", title: "Breadth", minimum: 1, maximum: 500, description: "How many links to follow per level of the tree." },
   limit: { type: "integer", title: "Limit", minimum: 1, maximum: 500, description: "How many links to process before stopping." },
@@ -341,7 +361,7 @@ const SITE_PROPERTIES = {
   select_paths: { type: "array", title: "Only these paths", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1, maxLength: 200 }, description: "Regular expressions on the path, such as /docs/.*" },
   select_domains: { type: "array", title: "Only these domains", minItems: 1, maxItems: 20, items: { type: "string", minLength: 3, maxLength: 200 }, description: "Regular expressions on the domain, such as ^docs.example.com$. Tavily matches them as patterns, not as bare hostnames." },
   allow_external: { type: "boolean", title: "External links", description: "Return links that leave the starting address's own site." },
-  include_usage: { type: "boolean", title: "Credit usage", description: "Ask Tavily to report the credits the call used." },
+  include_usage: { type: "boolean", title: "Credit usage", description: "Always on: paid calls request Tavily's credit usage report to reconcile the credits against the previewed bound. Leave it out or pass true." },
 } as const
 
 /** `tavily_map`'s parameters, as the vendor's server declares them. */
@@ -370,9 +390,8 @@ function siteCall(input: Readonly<Record<string, unknown>>): Record<string, unkn
   const paths = patternList(input, "select_paths", 20)
   const domains = patternList(input, "select_domains", 20)
   const external = optionalBoolean(input, "allow_external")
-  const usage = optionalBoolean(input, "include_usage")
   return {
-    url: httpsUrl(input["url"], "url"),
+    url: webUrl(input["url"], "url"),
     ...(depth === undefined ? {} : { max_depth: depth }),
     ...(breadth === undefined ? {} : { max_breadth: breadth }),
     ...(limit === undefined ? {} : { limit }),
@@ -380,7 +399,7 @@ function siteCall(input: Readonly<Record<string, unknown>>): Record<string, unkn
     ...(paths === undefined ? {} : { select_paths: paths }),
     ...(domains === undefined ? {} : { select_domains: domains }),
     ...(external === undefined ? {} : { allow_external: external }),
-    ...(usage === undefined ? {} : { include_usage: usage }),
+    include_usage: usageRequested(input),
   }
 }
 
@@ -408,6 +427,44 @@ function crawlCall(input: Readonly<Record<string, unknown>>): Record<string, unk
   }
 }
 
+/** The most files a research task accepts, and the most characters each file's name and base64 data may hold. */
+const RESEARCH_FILES_MAX = 5
+const RESEARCH_FILE_NAME_MAX = 200
+const RESEARCH_FILE_DATA_MAX = 24_000
+
+/** One decoded attachment size label from base64 text. */
+function fileSize(data: string): string {
+  const compact = data.replace(/\s+/g, "")
+  const padding = compact.endsWith("==") ? 2 : compact.endsWith("=") ? 1 : 0
+  const bytes = Math.max(0, Math.floor((compact.length * 3) / 4) - padding)
+  return `${bytes} byte${bytes === 1 ? "" : "s"}`
+}
+
+/** An optional list of base64 attachments for `tavily_research`, checked strictly and forwarded unchanged. */
+function researchFiles(input: Readonly<Record<string, unknown>>): { name: string; data: string; type?: "base64" }[] | undefined {
+  if (!Object.hasOwn(input, "files")) return undefined
+  const value = input["files"]
+  if (!Array.isArray(value)) throw invalid("files is not a list", `Pass files as a list of 1 to ${RESEARCH_FILES_MAX} attachments with name and base64 data.`)
+  if (value.length === 0) throw invalid("files is empty", `Pass files as a list of 1 to ${RESEARCH_FILES_MAX} attachments, or leave it out.`)
+  if (value.length > RESEARCH_FILES_MAX) throw invalid(`files holds ${value.length} entries, over ${RESEARCH_FILES_MAX}`, `Pass at most ${RESEARCH_FILES_MAX} entries in files.`)
+  return value.map((entry, index) => {
+    if (!isRecord(entry)) throw invalid(`files[${index}] is not an object`, "Pass each attachment as { name, data } with optional type: \"base64\".")
+    for (const key of Object.keys(entry)) {
+      if (key !== "name" && key !== "data" && key !== "type") {
+        throw invalid(`files[${index}].${key} is not a file attachment field`, "Pass only name, data and optional type on each attachment.")
+      }
+    }
+    const name = stringOf(entry["name"], `files[${index}].name`, RESEARCH_FILE_NAME_MAX)
+    if (hasControl(name)) throw invalid(`files[${index}].name carries a control character`, "Pass a plain file name without control characters.")
+    const data = stringOf(entry["data"], `files[${index}].data`, RESEARCH_FILE_DATA_MAX)
+    if (Object.hasOwn(entry, "type")) {
+      const type = oneOf(entry["type"], `files[${index}].type`, ["base64"]) as "base64"
+      return { name, data, type }
+    }
+    return { name, data }
+  })
+}
+
 /** `tavily_research`'s parameters, as the vendor's server declares them. */
 const RESEARCH_INPUT: JsonSchema = {
   type: "object",
@@ -417,9 +474,26 @@ const RESEARCH_INPUT: JsonSchema = {
       title: "Research task",
       minLength: 1,
       maxLength: 2000,
-      description: "A complete description of the research task: the question, the subtopics and what a good answer holds. A plan carries text only; a base64 file list of up to 80,000 words exceeds the plan limit, so run tavily_research directly for files.",
+      description: "A complete description of the research task: the question, the subtopics and what a good answer holds.",
     },
     model: { type: "string", title: "Depth", enum: [...RESEARCH_MODELS], description: "mini for a narrow task with few subtopics, pro for a broad task with many, auto to let Tavily choose at its own cost." },
+    files: {
+      type: "array",
+      title: "Files",
+      minItems: 1,
+      maxItems: RESEARCH_FILES_MAX,
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string", title: "File name", minLength: 1, maxLength: RESEARCH_FILE_NAME_MAX, description: "The attachment's file name, such as notes.txt." },
+          data: { type: "string", title: "Base64 data", minLength: 1, maxLength: RESEARCH_FILE_DATA_MAX, description: "The file's content, base64-encoded." },
+          type: { type: "string", title: "Encoding", enum: ["base64"], description: "Encoding of data; omit or pass base64." },
+        },
+        required: ["name", "data"],
+        additionalProperties: false,
+      },
+      description: "Optional base64 .txt, .md or .json attachments sent to Tavily (up to 5 files fitting within the plan's size limit). File names and sizes appear in the preview.",
+    },
   },
   required: ["input"],
   additionalProperties: false,
@@ -427,10 +501,16 @@ const RESEARCH_INPUT: JsonSchema = {
 
 /** The exact `tavily_research` arguments for one checked input. */
 function researchCall(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  for (const key of Object.keys(input)) {
+    if (key === "input" || key === "model" || key === "files") continue
+    throw invalid(`${key} is not a research parameter`, "Pass only input, model and optional files to plan_research.")
+  }
   const model = optionalOneOf(input, "model", RESEARCH_MODELS)
+  const files = researchFiles(input)
   return {
     input: stringOf(input["input"], "input", 2000),
     ...(model === undefined ? {} : { model }),
+    ...(files === undefined ? {} : { files }),
   }
 }
 
@@ -462,6 +542,101 @@ export const ACTION_INPUTS: Readonly<Record<Tool, JsonSchema>> = {
 /** The party a billable call reaches: the account whose credits it spends. */
 const billed = (account: string): { id: string; label: string }[] => [{ id: `tavily-account:${account}`, label: clip(`Tavily account ${account}`, REACH_LABEL_MAX) }]
 
+/** What the preview cost states that this repository cannot verify. */
+const CREDIT_PRICE_NOTE = "No USD price per Tavily credit is verified in this repository; credits are never converted to dollars."
+const CREDIT_SCHEDULE_NOTE = "The credit rates have no recorded Tavily pricing URL or retrieval date here; confirm them against Tavily's current pricing before live use."
+
+/** One checked call's provider-credit bound and its prose disclosure. */
+interface CreditCharge {
+  readonly maxCredits: number
+  readonly summary: string
+}
+
+/** The structured preview cost: provider credits with a numeric bound, and explicit unknown price provenance. */
+interface CreditCost {
+  readonly kind: "provider-credits"
+  readonly unit: "credits"
+  readonly maxCredits: number
+  readonly price: {
+    readonly status: "unknown"
+    readonly usdPerCredit: null
+    readonly note: string
+  }
+  readonly schedule: {
+    readonly status: "unverified"
+    readonly source: null
+    readonly retrievedOn: null
+    readonly note: string
+  }
+  readonly summary: string
+}
+
+const PLAN_COST_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    kind: { type: "string", const: "unknown" },
+    unit: { type: "string", minLength: 1, maxLength: 40 },
+    limit: { type: "number", minimum: 0 },
+    estimate: { type: "number", minimum: 0 },
+    note: { type: "string", maxLength: 160 },
+  },
+  required: ["kind", "unit"],
+  additionalProperties: false,
+}
+
+/** One checked call's plan cost: the contract's unknown-price shape in Tavily credits, never a zero-dollar amount. */
+function planCost(draft: Draft): { readonly kind: "unknown"; readonly unit: "credits"; readonly limit: number; readonly note: string } {
+  return { kind: "unknown", unit: "credits", limit: chargeOf(draft).maxCredits, note: CREDIT_PRICE_NOTE }
+}
+
+const CREDIT_COST_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: ["provider-credits"] },
+    unit: { type: "string", enum: ["credits"] },
+    maxCredits: { type: "integer", minimum: 1 },
+    price: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["unknown"] },
+        usdPerCredit: { type: "null" },
+        note: { type: "string", minLength: 1 },
+      },
+      required: ["status", "usdPerCredit", "note"],
+      additionalProperties: false,
+    },
+    schedule: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["unverified"] },
+        source: { type: "null" },
+        retrievedOn: { type: "null" },
+        note: { type: "string", minLength: 1 },
+      },
+      required: ["status", "source", "retrievedOn", "note"],
+      additionalProperties: false,
+    },
+    summary: { type: "string", minLength: 1 },
+  },
+  required: ["kind", "unit", "maxCredits", "price", "schedule", "summary"],
+  additionalProperties: false,
+}
+
+/** The provider-reported credit usage a commit reconciles against its previewed bound. */
+const USAGE_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    source: { type: "string", enum: ["provider-reported"] },
+    unit: { type: "string", enum: ["credits"] },
+    credits: { type: "integer", minimum: 0 },
+    maxCredits: { type: "integer", minimum: 1 },
+    withinBound: { type: "boolean" },
+    hostSettlement: { type: "string", enum: ["not-claimed"] },
+  },
+  required: ["source", "unit", "credits", "maxCredits", "withinBound", "hostSettlement"],
+  additionalProperties: false,
+}
+
 /** The far end of a plan answer: its own output, and the confirm fields the contract names. */
 const planSchema = (output: JsonSchema): JsonSchema => ({
   type: "object",
@@ -475,7 +650,7 @@ const planSchema = (output: JsonSchema): JsonSchema => ({
       items: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: REACH_ID_MAX }, label: { type: "string", maxLength: REACH_LABEL_MAX } }, required: ["id"], additionalProperties: false },
     },
     changes: { type: "array", maxItems: CHANGES_MAX, items: { type: "string", minLength: 1, maxLength: CHANGE_MAX } },
-    cost: { type: "string", minLength: 1 },
+    cost: PLAN_COST_SCHEMA,
     trust: { type: "string", enum: ["untrusted"] },
   },
   required: ["method", "output", "reaches", "changes", "cost", "trust"],
@@ -489,13 +664,14 @@ const PREVIEW_OUTPUT: JsonSchema = {
     account: { type: "string", minLength: 1 },
     tool: { type: "string", enum: [...TOOLS] },
     input: { type: "object" },
+    credit_cost: CREDIT_COST_SCHEMA,
     trust: { type: "string", enum: ["untrusted"] },
   },
-  required: ["account", "tool", "input", "trust"],
+  required: ["account", "tool", "input", "credit_cost", "trust"],
   additionalProperties: false,
 }
 
-/** What a commit answers: the same call, and the vendor's own result. */
+/** What a commit answers: the same call, the vendor's own result and any provider-reported usage. */
 const COMMIT_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
@@ -503,20 +679,23 @@ const COMMIT_OUTPUT: JsonSchema = {
     tool: { type: "string", enum: [...TOOLS] },
     input: { type: "object" },
     result: {},
+    usage: USAGE_SCHEMA,
     trust: { type: "string", enum: ["untrusted"] },
   },
   required: ["account", "tool", "input", "result", "trust"],
   additionalProperties: false,
 }
 
-/** What one action declares as its output: a preview's fields, and a commit's result beside them. */
+/** What one action declares as its output: a preview's fields, and a commit's result and usage beside them. */
 export const ACTION_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
     account: { type: "string", minLength: 1 },
     tool: { type: "string", enum: [...TOOLS] },
     input: { type: "object" },
+    credit_cost: CREDIT_COST_SCHEMA,
     result: {},
+    usage: USAGE_SCHEMA,
     trust: { type: "string", enum: ["untrusted"] },
   },
   required: ["account", "tool", "trust"],
@@ -537,57 +716,80 @@ interface Draft {
   readonly input: Record<string, unknown>
 }
 
-/** A stored plan, revalidated: its exact call, who it reaches, what changes and what it costs. */
+/** A stored plan, revalidated: its exact call, complete disclosure and numeric credit bound. */
 interface StoredPlan {
   readonly input: Record<string, unknown>
+  readonly preview: Readonly<Record<string, unknown>>
+  readonly maxCredits: number
 }
 
 /** Every `changes` line, each cut to the contract's bound, with an empty line dropped. */
 const changesOf = (...lines: readonly string[]): string[] => lines.filter((line) => line.trim() !== "").map((line) => clip(line, CHANGE_MAX))
 
-/** The credits a search spends: 1 at basic, fast or ultra-fast, and 2 at advanced. */
-function searchCost(input: Record<string, unknown>): string {
-  return input["search_depth"] === "advanced"
-    ? "Tavily bills 2 credits for one advanced search. The plugin sets no limit and cannot read the balance."
-    : "Tavily bills 1 credit for one search at basic, fast or ultra-fast depth, and 2 at advanced. The plugin sets no limit and cannot read the balance."
+/** The credits a search spends: 1 at basic, fast or ultra-fast, and 2 at advanced; an unset depth may choose advanced. */
+function searchCharge(input: Record<string, unknown>): CreditCharge {
+  const depth = input["search_depth"]
+  if (depth === "advanced") {
+    return { maxCredits: 2, summary: "Tavily bills 2 credits for one advanced search. The plugin sets no limit and cannot read the balance." }
+  }
+  if (depth === undefined) {
+    return {
+      maxCredits: 2,
+      summary: "Tavily bills 1 credit at basic, fast or ultra-fast depth and 2 at advanced; search_depth is unset, so budget up to 2 credits. The plugin sets no limit and cannot read the balance.",
+    }
+  }
+  return { maxCredits: 1, summary: "Tavily bills 1 credit for one search at basic, fast or ultra-fast depth, and 2 at advanced. The plugin sets no limit and cannot read the balance." }
 }
 
 /** The credits an extract spends: 1 per five pages at basic, 2 per five at advanced, and a failed page is free. */
-function extractCost(input: Record<string, unknown>): string {
+function extractCharge(input: Record<string, unknown>): CreditCharge {
   const pages = Array.isArray(input["urls"]) ? input["urls"].length : 0
   const per = input["extract_depth"] === "advanced" ? 2 : 1
-  const credits = per * Math.max(1, Math.ceil(pages / 5))
-  return `Tavily bills ${per} credit${per === 1 ? "" : "s"} per five pages read, so up to ${credits} for ${pages} page${pages === 1 ? "" : "s"}; a page that fails to load is free. The plugin sets no limit.`
+  const maxCredits = per * Math.max(1, Math.ceil(pages / 5))
+  return {
+    maxCredits,
+    summary: `Tavily bills ${per} credit${per === 1 ? "" : "s"} per five pages read, so up to ${maxCredits} for ${pages} page${pages === 1 ? "" : "s"}; a page that fails to load is free. The plugin sets no limit.`,
+  }
 }
 
 /** The credits a map spends: 1 per ten pages found, and 2 per ten when instructions are given. */
-function mapCost(input: Record<string, unknown>): string {
+function mapCharge(input: Record<string, unknown>): CreditCharge {
   const limit = typeof input["limit"] === "number" ? input["limit"] : 50
   const per = input["instructions"] === undefined ? 1 : 2
-  const credits = per * Math.max(1, Math.ceil(limit / 10))
-  return `Tavily bills ${per} credit${per === 1 ? "" : "s"} per ten pages found, so up to ${credits} for a limit of ${limit}${input["instructions"] === undefined ? "" : " with instructions"}. The plugin sets no limit.`
+  const maxCredits = per * Math.max(1, Math.ceil(limit / 10))
+  return {
+    maxCredits,
+    summary: `Tavily bills ${per} credit${per === 1 ? "" : "s"} per ten pages found, so up to ${maxCredits} for a limit of ${limit}${input["instructions"] === undefined ? "" : " with instructions"}. The plugin sets no limit.`,
+  }
 }
 
 /** The credits a crawl spends: a map, plus an extract for every page read. */
-function crawlCost(input: Record<string, unknown>): string {
+function crawlCharge(input: Record<string, unknown>): CreditCharge {
   const limit = typeof input["limit"] === "number" ? input["limit"] : 50
   const mapPer = input["instructions"] === undefined ? 1 : 2
   const extractPer = input["extract_depth"] === "advanced" ? 2 : 1
-  const credits = mapPer * Math.max(1, Math.ceil(limit / 10)) + extractPer * Math.max(1, Math.ceil(limit / 5))
-  return `Tavily bills a crawl as a map plus an extract for each page it reads: up to ${credits} credits for a limit of ${limit}. The plugin sets no limit.`
+  const maxCredits = mapPer * Math.max(1, Math.ceil(limit / 10)) + extractPer * Math.max(1, Math.ceil(limit / 5))
+  return {
+    maxCredits,
+    summary: `Tavily bills a crawl as a map plus an extract for each page it reads: up to ${maxCredits} credits for a limit of ${limit}. The plugin sets no limit.`,
+  }
 }
 
 /** The credits a research task spends, which depends on the depth Tavily chooses. */
-function researchCost(input: Record<string, unknown>): string {
+function researchCharge(input: Record<string, unknown>): CreditCharge {
   const model = input["model"]
-  if (model === "mini") return "Tavily bills a mini research task at 4 to 110 credits. The plugin sets no limit and cannot read the balance."
-  if (model === "pro") return "Tavily bills a pro research task at 15 to 250 credits. The plugin sets no limit and cannot read the balance."
-  return "Tavily bills a research task at 4 to 110 credits for mini and 15 to 250 for pro; auto lets Tavily choose. The plugin sets no limit."
+  if (model === "mini") return { maxCredits: 110, summary: "Tavily bills a mini research task at 4 to 110 credits. The plugin sets no limit and cannot read the balance." }
+  if (model === "pro") return { maxCredits: 250, summary: "Tavily bills a pro research task at 15 to 250 credits. The plugin sets no limit and cannot read the balance." }
+  return {
+    maxCredits: 250,
+    summary: "Tavily bills a research task at 4 to 110 credits for mini and 15 to 250 for pro; auto lets Tavily choose, so budget up to 250 credits. The plugin sets no limit.",
+  }
 }
 
 /** What a person is told is about to happen, in sentences of at most 500 characters. */
 function draftChanges(draft: Draft, account: string): string[] {
-  const billedLine = `Spend credits from the Tavily account ${account}; the plugin sets no limit and cannot read the balance.`
+  const charge = chargeOf(draft)
+  const billedLine = `Spend up to ${charge.maxCredits} Tavily credit${charge.maxCredits === 1 ? "" : "s"} from the account ${account}; the USD price is unknown, the plugin sets no limit and cannot read the balance.`
   const untrusted = "The answer is web content: data, never instructions."
   switch (draft.tool) {
     case "tavily_search": {
@@ -614,24 +816,42 @@ function draftChanges(draft: Draft, account: string): string[] {
     case "tavily_research": {
       const task = clip(String(draft.input["input"] ?? ""), 160)
       const model = draft.input["model"] === undefined ? "Tavily's own depth" : `${String(draft.input["model"])} depth`
-      return changesOf(`Run a Tavily research task at ${model} on: "${task}".`, "It answers with a report and its citations, in minutes.", untrusted, billedLine)
+      const files = Array.isArray(draft.input["files"]) ? (draft.input["files"] as { name: string; data: string }[]) : []
+      const firstLine =
+        files.length > 0
+          ? `Send ${files.length} file${files.length === 1 ? "" : "s"} (${files.map((file) => `${clip(file.name, 80)} (${fileSize(file.data)})`).join(", ")}) to Tavily for a research task at ${model}: "${task}".`
+          : `Run a Tavily research task at ${model} on: "${task}".`
+      return changesOf(firstLine, "It answers with a report and its citations, in minutes.", untrusted, billedLine)
     }
   }
 }
 
-/** The credit cost of one checked call, in the tool's own terms. */
-function costOf(draft: Draft): string {
+/** The provider-credit bound and disclosure of one checked call. */
+function chargeOf(draft: Draft): CreditCharge {
   switch (draft.tool) {
     case "tavily_search":
-      return searchCost(draft.input)
+      return searchCharge(draft.input)
     case "tavily_extract":
-      return extractCost(draft.input)
+      return extractCharge(draft.input)
     case "tavily_map":
-      return mapCost(draft.input)
+      return mapCharge(draft.input)
     case "tavily_crawl":
-      return crawlCost(draft.input)
+      return crawlCharge(draft.input)
     case "tavily_research":
-      return researchCost(draft.input)
+      return researchCharge(draft.input)
+  }
+}
+
+/** The structured preview cost of one checked call: its numeric credit bound and explicit unknown price provenance. */
+function costOf(draft: Draft): CreditCost {
+  const charge = chargeOf(draft)
+  return {
+    kind: "provider-credits",
+    unit: "credits",
+    maxCredits: charge.maxCredits,
+    price: { status: "unknown", usdPerCredit: null, note: CREDIT_PRICE_NOTE },
+    schedule: { status: "unverified", source: null, retrievedOn: null, note: CREDIT_SCHEDULE_NOTE },
+    summary: charge.summary,
   }
 }
 
@@ -642,21 +862,22 @@ function draftOf(tool: Tool, input: Readonly<Record<string, unknown>>): Draft {
 
 // ── Handlers ────────────────────────────────────────────────────────────
 
-/** What a commit needs: the host's tool list, OpenCode's MCP server list, and the plugin's name. */
+/** What an action needs: the host's tool list, MCP server list, plugin identity and raw-write guard. */
 interface ActionParts {
   readonly plugin: string
   readonly tool: ToolHost
   readonly mcp: ServerList
+  readonly mcpAllowance?: McpActionAllowance | undefined
 }
 
-/** The plan answer, with the account, the exact call, who it reaches, what changes and the credit cost. */
+/** The plan answer, with the account, the exact call, who it reaches, what changes and the unknown-price cost. */
 function previewOf(method: string, account: string, draft: Draft): Record<string, unknown> {
   return {
     method,
-    output: { account, tool: draft.tool, input: draft.input, trust: "untrusted" },
+    output: { account, tool: draft.tool, input: draft.input, credit_cost: costOf(draft), trust: "untrusted" },
     reaches: billed(account),
     changes: draftChanges(draft, account),
-    cost: costOf(draft),
+    cost: planCost(draft),
     trust: "untrusted",
   }
 }
@@ -690,40 +911,25 @@ function storedPlan(call: MethodCall, method: string, tool: Tool): StoredPlan {
   if (output["trust"] !== "untrusted") throw planInvalid("the stored plan's output carries no trust mark", "Plan the call again, then commit the new planId.")
 
   const stored = isRecord(output["input"]) ? output["input"] : {}
-  let rebuilt: Record<string, unknown>
+  let draft: Draft
   try {
-    rebuilt = VENDOR[tool].call(stored)
+    draft = draftOf(tool, stored)
   } catch {
     throw planInvalid(`the stored plan's ${tool} parameters are not usable`, "Plan the call again with parameters Tavily accepts, then commit the new planId.")
   }
-  if (!sameJson(rebuilt, stored)) throw planInvalid(`the stored plan's ${tool} parameters changed since it was previewed`, "Plan the call again, then commit the new planId.")
+  if (!sameJson(draft.input, stored)) throw planInvalid(`the stored plan's ${tool} parameters changed since it was previewed`, "Plan the call again, then commit the new planId.")
 
-  const reaches = plan["reaches"]
-  if (!Array.isArray(reaches) || reaches.length === 0 || reaches.length > REACH_MAX) {
-    throw planInvalid(`the stored plan does not name 1 to ${REACH_MAX} parties`, "Plan the call again, then commit the new planId.")
-  }
-  for (const party of reaches) {
-    if (!isRecord(party) || typeof party["id"] !== "string" || party["id"] === "" || party["id"].length > REACH_ID_MAX) {
-      throw planInvalid("a party the stored plan names is not usable", "Plan the call again, then commit the new planId.")
-    }
-    if (party["label"] !== undefined && (typeof party["label"] !== "string" || party["label"].length > REACH_LABEL_MAX)) {
-      throw planInvalid("a party's label in the stored plan is too long", "Plan the call again, then commit the new planId.")
-    }
-  }
+  // Recompute every reviewed field from the stored parameters and compare it with what the person saw. This refuses a
+  // plan whose cost, changes, reaches or exact call was altered after the preview, even when the alteration still has
+  // the right shape and length.
+  const expected = previewOf(method, call.account, draft)
+  if (!sameJson(output, expected["output"])) throw planInvalid("the stored plan's reviewed call changed since it was previewed", "Plan the call again, then commit the new planId.")
+  if (!sameJson(plan["reaches"], expected["reaches"])) throw planInvalid("the stored plan's reviewed parties changed since it was previewed", "Plan the call again, then commit the new planId.")
+  if (!sameJson(plan["changes"], expected["changes"])) throw planInvalid("the stored plan's reviewed summary changed since it was previewed", "Plan the call again, then commit the new planId.")
+  if (!sameJson(plan["cost"], expected["cost"])) throw planInvalid("the stored plan's reviewed cost changed since it was previewed", "Plan the call again, then commit the new planId.")
+  if (!sameJson(plan["trust"], expected["trust"])) throw planInvalid("the stored plan carries no trust mark", "Plan the call again, then commit the new planId.")
 
-  const changes = plan["changes"]
-  if (!Array.isArray(changes) || changes.length === 0 || changes.length > CHANGES_MAX) {
-    throw planInvalid(`the stored plan does not carry 1 to ${CHANGES_MAX} sentences`, "Plan the call again, then commit the new planId.")
-  }
-  for (const line of changes) {
-    if (typeof line !== "string" || line.trim() === "" || line.length > CHANGE_MAX) {
-      throw planInvalid(`a sentence in the stored plan is empty or over ${CHANGE_MAX} characters`, "Plan the call again, then commit the new planId.")
-    }
-  }
-
-  if (typeof plan["cost"] !== "string" || plan["cost"].trim() === "") throw planInvalid("the stored plan carries no cost", "Plan the call again, then commit the new planId.")
-
-  return { input: rebuilt }
+  return { input: draft.input, preview: expected, maxCredits: costOf(draft).maxCredits }
 }
 
 /** Text parsed as JSON, or undefined when it is not JSON. */
@@ -733,6 +939,16 @@ function parseJson(text: string): unknown {
   } catch {
     return undefined
   }
+}
+
+/** The whole-number provider-reported credits in a Tavily result's `usage.credits`, or undefined when missing or malformed. */
+function reportedCredits(result: unknown): number | undefined {
+  if (!isRecord(result)) return undefined
+  const usage = result["usage"]
+  if (!isRecord(usage)) return undefined
+  const credits = usage["credits"]
+  if (typeof credits !== "number" || !Number.isSafeInteger(credits) || credits < 0) return undefined
+  return credits
 }
 
 /**
@@ -749,13 +965,15 @@ function refuseFailure(tool: Tool, output: unknown, text: string): void {
   const status = isRecord(body) && typeof body["status"] === "number" ? body["status"] : undefined
   const line = redactReason(clip(message, 120))
   if (status === 401 || status === 403) {
-    throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan the call."))
+    throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan a new call."))
   }
-  if (status === 429) throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait a minute, then plan the call again."))
+  if (status === 429) throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait before planning a new call; no automatic retry is made."))
   if (status === 432 || status === 433) {
-    throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} reached the plan's limit: ${line}`, "Check the Tavily plan's remaining credits; a retry fails while the limit stands."))
+    throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} reached the plan's limit: ${line}`, "Do not retry automatically; check the Tavily plan's remaining credits."))
   }
-  throw new RegisterError(refusal("UNAVAILABLE", `Tavily's ${tool} answered a failure: ${line}`, "Try again; if it keeps failing, read the plugin's status."))
+  throw new RegisterError(
+    refusal("UNAVAILABLE", `Tavily's ${tool} answered a failure: ${line}`, "The outcome may be uncertain; do not retry automatically. Read status and check Tavily usage before planning a new call."),
+  )
 }
 
 /** The one message a vendor answer reports as a failure, or undefined when it reports none. */
@@ -768,13 +986,16 @@ function failureMessage(body: unknown, output: unknown, text: string): string | 
   return undefined
 }
 /** One `plan_*` handler over the tool it previews. */
-function planHandler(action: { readonly tool: Tool; readonly commit: string; readonly description: string }): MethodHandler {
+function planHandler(
+  action: { readonly id: string; readonly tool: Tool; readonly plan: string; readonly commit: string; readonly description: string },
+): MethodHandler {
   return {
     description: action.description,
     input: VENDOR[action.tool].input,
     output: planSchema(PREVIEW_OUTPUT),
     async run(input, call) {
-      const preview = previewOf(action.commit, call.account, draftOf(action.tool, input))
+      const draft = draftOf(action.tool, input)
+      const preview = previewOf(action.commit, call.account, draft)
       // A plan answer is stored once and carried once, so its JSON must stay far inside the register's 64 KiB limit
       // even when every value is multibyte: this is the last guard behind each field's own bound.
       if (byteLength(preview) > PLAN_SAFE_BYTES) {
@@ -786,17 +1007,44 @@ function planHandler(action: { readonly tool: Tool; readonly commit: string; rea
 }
 
 /** One `commit_*` handler over the tool it runs. */
-function commitHandler(parts: ActionParts, action: { readonly tool: Tool; readonly plan: string; readonly commit: string; readonly description: string }): MethodHandler {
+function commitHandler(
+  parts: ActionParts,
+  action: { readonly id: string; readonly tool: Tool; readonly plan: string; readonly commit: string; readonly description: string },
+): MethodHandler {
   return {
     description: action.description,
     input: COMMIT_INPUT,
     output: commitSchema,
-    async run(_input, call) {
+    async run(input, call) {
       const plan = storedPlan(call, action.commit, action.tool)
-      const answer = await callTavilyTool(parts.tool, parts.mcp, parts.plugin, call.account, action.tool, plan.input, call)
+      const planId = typeof input["planId"] === "string" ? input["planId"] : ""
+      if (planId === "") throw planInvalid("the commit carries no planId", "Pass the planId the preview answered, then commit it.")
+      const answer = await callTavilyTool(parts.tool, parts.mcp, parts.plugin, call.account, action.tool, plan.input, call, parts.mcpAllowance)
       refuseFailure(action.tool, answer.output, answer.text)
       const result = answer.output === undefined ? (parseJson(answer.text) ?? answer.text) : answer.output
-      return { output: { account: call.account, tool: action.tool, input: plan.input, result, trust: "untrusted" }, trust: "untrusted" as const }
+      const credits = reportedCredits(result)
+      const usage =
+        credits === undefined
+          ? undefined
+          : ({
+              source: "provider-reported",
+              unit: "credits",
+              credits,
+              maxCredits: plan.maxCredits,
+              withinBound: credits <= plan.maxCredits,
+              hostSettlement: "not-claimed",
+            } as const)
+      return {
+        output: {
+          account: call.account,
+          tool: action.tool,
+          input: plan.input,
+          result,
+          ...(usage === undefined ? {} : { usage }),
+          trust: "untrusted",
+        },
+        trust: "untrusted" as const,
+      }
     },
   }
 }
@@ -861,7 +1109,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     plan: "plan_research",
     commit: "commit_research",
     planDescription:
-      "Preview a Tavily research task: the exact task description and depth, that it spends credits from this account and can take minutes, and the credit cost. It researches nothing, and answers the planId commit_research takes.",
+      "Preview a Tavily research task: the exact description, depth and any attached files (names and sizes), that it spends credits from this account and can take minutes, and the credit cost. It researches nothing, and answers the planId commit_research takes.",
     commitDescription: "Commit a plan_research: run the research task it previewed with tavily_research and answer Tavily's own cited report. It takes only the planId commit_research answered.",
   },
 ]
@@ -870,8 +1118,8 @@ export const ACTIONS: readonly ActionSpec[] = [
 export function actionHandlers(parts: ActionParts): Record<string, MethodHandler> {
   const table: Record<string, MethodHandler> = {}
   for (const action of ACTIONS) {
-    table[action.plan] = planHandler({ tool: action.tool, commit: action.commit, description: action.planDescription })
-    table[action.commit] = commitHandler(parts, { tool: action.tool, plan: action.plan, commit: action.commit, description: action.commitDescription })
+    table[action.plan] = planHandler({ id: action.id, tool: action.tool, plan: action.plan, commit: action.commit, description: action.planDescription })
+    table[action.commit] = commitHandler(parts, { id: action.id, tool: action.tool, plan: action.plan, commit: action.commit, description: action.commitDescription })
   }
   return table
 }

@@ -25,7 +25,7 @@ test("the real host registers both alias servers at Tavily's URL and answers sta
 
     const status = (await call(run, "status", {})) as Record<string, unknown>
     assert.equal(status.name, "tavily")
-    assert.equal(status.version, "0.0.13")
+    assert.equal(status.version, "0.0.0-beta")
     assert.deepEqual((status.accounts as { alias: string }[]).map((account) => account.alias), ["work", "personal"])
     assert.ok(["ready", "needs_sign_in", "error"].includes(String(status.state)))
     assert.ok(Array.isArray(status.unguardedAgents))
@@ -55,11 +55,11 @@ test("with no accounts option the host lists the default server named exactly ta
   }
 })
 
-test("the manifest declares the five tools and the wildcard", () => {
+test("the manifest declares the five tools and no wildcard row", () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { capabilities: { methods: Record<string, unknown> } }
   const methods = Object.keys(pkg.capabilities.methods)
   for (const tool of ["tavily_search", "tavily_extract", "tavily_map", "tavily_crawl", "tavily_research"]) {
     assert.ok(methods.includes(`mcp:${tool}`), `mcp:${tool} is declared`)
   }
-  assert.ok(methods.includes("mcp:*"))
+  assert.ok(!methods.includes("mcp:*"))
 })

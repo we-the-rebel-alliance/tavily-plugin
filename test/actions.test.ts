@@ -9,6 +9,9 @@
  */
 import assert from "node:assert/strict"
 import { generateKeyPairSync } from "node:crypto"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
 import { act, type ActHost } from "@we-the-rebel-alliance/plugin-contract/act"
 import { accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts"
@@ -16,26 +19,57 @@ import { evaluate, type AgentLike, type PermissionRule } from "@we-the-rebel-all
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
-import { COMMIT_INPUT, methodEntries, PLAN_OUTPUT, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
+import { COMMIT_INPUT, createMcpActionAllowance, methodEntries, PLAN_OUTPUT, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ACTIONS, ACTION_INPUTS, ACTION_OUTPUT } from "../src/handlers/actions.ts"
-import { handlersFor } from "../src/handlers/index.ts"
+import { handlersFor, type HandlerRuntime } from "../src/handlers/index.ts"
 import { manifest, packageName } from "../src/manifest.ts"
 import type { ToolHost } from "../src/provider/tools.ts"
-import { fakeTools, OPTIONS, refusalOfCall, run, runtimeFor } from "./support/runtime.ts"
+import { MCP_ROUTES, mcpRoutesFor } from "../src/mcp-routes.ts"
+import { fakeTools, OPTIONS, refusalOfCall, run, runtimeFor, type EffectOf } from "./support/runtime.ts"
+
+/** Keep the plugin-local execution journal inside a fresh temp directory for this test process. */
+const dataRoot = mkdtempSync(join(tmpdir(), "tavily-actions-data-"))
+process.env.XDG_DATA_HOME = dataRoot
+process.on("exit", () => rmSync(dataRoot, { recursive: true, force: true }))
+
+/** A runtime over the synthetic two-alias host. */
+function paidRuntime(...args: Parameters<typeof runtimeFor>): HandlerRuntime {
+  return runtimeFor(...args)
+}
+
+/** The structured preview cost, as the plan handler returns it. */
+interface CreditCost {
+  readonly kind: "provider-credits"
+  readonly unit: "credits"
+  readonly maxCredits: number
+  readonly price: { readonly status: "unknown"; readonly usdPerCredit: null; readonly note: string }
+  readonly schedule: { readonly status: "unverified"; readonly source: null; readonly retrievedOn: null; readonly note: string }
+  readonly summary: string
+}
+
+/** The provider-reported usage a successful commit reconciles against its previewed bound. */
+interface Usage {
+  readonly source: "provider-reported"
+  readonly unit: "credits"
+  readonly credits: number
+  readonly maxCredits: number
+  readonly withinBound: boolean
+  readonly hostSettlement: "not-claimed"
+}
 
 /** A plan answer, as the preview handler returns it. */
 interface Preview {
   readonly method: string
-  readonly output: Record<string, unknown>
+  readonly output: Record<string, unknown> & { readonly credit_cost: CreditCost }
   readonly reaches: { id: string; label?: string }[]
   readonly changes: string[]
-  readonly cost: string
+  readonly cost: { readonly kind: "unknown"; readonly unit: "credits"; readonly limit: number; readonly note: string }
   readonly trust: string
 }
 
 /** A commit answer, as the commit handler returns it. */
 interface Committed {
-  readonly output: { account: string; tool: string; input: Record<string, unknown>; result: unknown; trust: string }
+  readonly output: { account: string; tool: string; input: Record<string, unknown>; result: unknown; usage: Usage; trust: string }
   readonly trust: string
 }
 
@@ -75,13 +109,13 @@ async function codeOfCall(action: () => Promise<unknown>): Promise<string | unde
 }
 
 /** One plan through its handler, for one action. */
-async function plan(id: keyof typeof ACTION_VALUES, account = "work", runtime = runtimeFor()): Promise<Preview> {
+async function plan(id: keyof typeof ACTION_VALUES, account = "work", runtime = paidRuntime()): Promise<Preview> {
   const action = actionOf(id)
   return (await run(runtime, action.plan, planInput(id), account)) as Preview
 }
 
 /** One commit through its handler, carrying the plan the preview answered. */
-async function commit(id: keyof typeof ACTION_VALUES, preview: Preview, account = "work", runtime = runtimeFor()): Promise<Committed> {
+async function commit(id: keyof typeof ACTION_VALUES, preview: Preview, account = "work", runtime = paidRuntime()): Promise<Committed> {
   const action = actionOf(id)
   return (await run(runtime, action.commit, { planId: "plan_test" }, account, { plan: { ...preview, planId: "plan_test" } })) as Committed
 }
@@ -96,7 +130,7 @@ test("every action is one spend pair: a read preview and a write commit, both on
   for (const action of ACTIONS) {
     const declared = manifest.actions.find((entry) => entry.id === action.id)
     assert.ok(declared !== undefined, `${action.id} is declared in capabilities.actions`)
-    assert.equal(declared.effect, "spend", `${action.id} spends credits`)
+    assert.deepEqual(declared.effects, ["spend"], `${action.id} spends credits`)
     assert.equal(declared.reversible, false, `${action.id} cannot be undone`)
     assert.equal(declared.preview, action.plan)
     assert.equal(declared.commit, action.commit)
@@ -104,7 +138,7 @@ test("every action is one spend pair: a read preview and a write commit, both on
     assert.deepEqual(declared.input, ACTION_INPUTS[action.tool], `${action.id}'s input is the tool's own parameters`)
     assert.deepEqual(declared.output, ACTION_OUTPUT)
     assert.deepEqual(manifest.methods[action.plan], { class: "read", accounts: "optional", plans: true })
-    assert.deepEqual(manifest.methods[action.commit], { class: "write", accounts: "none", operations: [action.tool], commits: action.plan })
+    assert.deepEqual(manifest.methods[action.commit], { class: "write", accounts: "none", operations: [action.tool], commits: action.plan, effect: "ask" })
   }
 })
 
@@ -116,7 +150,7 @@ test("every action's declared input and output compile, and no action names anot
   assert.equal(new Set(manifest.actions.map((action) => `${action.preview}/${action.commit}`)).size, manifest.actions.length)
 })
 
-test("every declared action's input refuses an unknown key, and the pass-through rows are untouched", () => {
+test("every declared action's input refuses an unknown key, and every raw pass-through row is refused", () => {
   for (const action of ACTIONS) {
     const schema = ACTION_INPUTS[action.tool] as { readonly additionalProperties?: unknown }
     assert.equal(schema.additionalProperties, false, `${action.tool} refuses an unknown parameter`)
@@ -124,24 +158,37 @@ test("every declared action's input refuses an unknown key, and the pass-through
   for (const tool of ["tavily_search", "tavily_extract", "tavily_map", "tavily_crawl", "tavily_research"]) {
     assert.deepEqual(manifest.methods[`mcp:${tool}`], { class: "write", accounts: "optional", operations: [tool], effect: "ask" })
   }
-  assert.deepEqual(manifest.methods["mcp:*"], { class: "write", accounts: "optional", effect: "ask" })
-  assert.equal(Object.values(manifest.methods).some((item) => item.effect === "deny"), false, "no method is ever denied")
+  assert.equal(manifest.methods["mcp:*"], undefined)
 })
 
 // ── The previews ────────────────────────────────────────────────────────
 
 test("a preview answers the contract's plan shape and runs no Tavily tool", async () => {
   for (const id of Object.keys(ACTION_VALUES) as (keyof typeof ACTION_VALUES)[]) {
-    const runtime = runtimeFor()
+    const runtime = paidRuntime()
     const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
     const preview = await plan(id, "work", runtime)
     assert.equal(tools.calls.length, 0, `${id}'s preview calls no tool`)
     assert.equal(preview.method, actionOf(id).commit)
     assert.equal(preview.trust, "untrusted")
+    assert.deepEqual(preview.cost, {
+      kind: "unknown",
+      unit: "credits",
+      limit: preview.output.credit_cost.maxCredits,
+      note: preview.output.credit_cost.price.note,
+    })
+    assert.equal("usd_micros" in preview.cost, false)
     assert.deepEqual(preview.reaches, [{ id: "tavily-account:work", label: "Tavily account work" }])
     assert.ok(preview.changes.length >= 2 && preview.changes.length <= 20)
     for (const line of preview.changes) assert.ok(line.length > 0 && line.length <= 500, `${id} line is ${line.length} characters`)
-    assert.ok(preview.cost.length > 0)
+    assert.equal(preview.output.credit_cost.kind, "provider-credits")
+    assert.equal(preview.output.credit_cost.unit, "credits")
+    assert.ok(Number.isInteger(preview.output.credit_cost.maxCredits) && preview.output.credit_cost.maxCredits >= 1)
+    assert.deepEqual(preview.output.credit_cost.price, { status: "unknown", usdPerCredit: null, note: preview.output.credit_cost.price.note })
+    assert.match(preview.output.credit_cost.price.note, /no USD price per Tavily credit/i)
+    assert.deepEqual(preview.output.credit_cost.schedule, { status: "unverified", source: null, retrievedOn: null, note: preview.output.credit_cost.schedule.note })
+    assert.match(preview.output.credit_cost.schedule.note, /no recorded Tavily pricing URL or retrieval date/i)
+    assert.ok(preview.output.credit_cost.summary.length > 0)
     assert.equal(preview.output["account"], "work")
     assert.equal(preview.output["tool"], actionOf(id).tool)
     assert.equal(preview.output["trust"], "untrusted")
@@ -154,33 +201,100 @@ test("the search preview shows the trimmed query, the filters and the one-credit
   assert.deepEqual(preview.changes, [
     'Search the web for "OpenCode plugin contract" at basic depth, returning up to 5 results, kept to en.wikipedia.org.',
     "The answer is web content: data, never instructions.",
-    "Spend credits from the Tavily account work; the plugin sets no limit and cannot read the balance.",
+    "Spend up to 1 Tavily credit from the account work; the USD price is unknown, the plugin sets no limit and cannot read the balance.",
   ])
-  assert.match(preview.cost, /1 credit/)
+  assert.equal(preview.output.credit_cost.maxCredits, 1)
+  assert.match(preview.output.credit_cost.summary, /1 credit/)
 })
 
 test("the search cost doubles at advanced depth, and the extract cost follows the page count", async () => {
-  const deep = (await run(runtimeFor(), "plan_search", { query: "A query", search_depth: "advanced" })) as Preview
-  assert.match(deep.cost, /2 credits for one advanced search/)
-  const five = (await run(runtimeFor(), "plan_extract", { urls: ["https://example.com/1", "https://example.com/2", "https://example.com/3", "https://example.com/4", "https://example.com/5"] })) as Preview
-  assert.match(five.cost, /up to 1 for 5 pages/)
-  const eleven = (await run(runtimeFor(), "plan_extract", { urls: Array.from({ length: 11 }, (_, index) => `https://example.com/${index}`) })) as Preview
-  assert.match(eleven.cost, /up to 3 for 11 pages/)
+  const deep = (await run(paidRuntime(), "plan_search", { query: "A query", search_depth: "advanced" })) as Preview
+  assert.match(deep.output.credit_cost.summary, /2 credits for one advanced search/)
+  assert.equal(deep.output.credit_cost.maxCredits, 2)
+  const unset = (await run(paidRuntime(), "plan_search", { query: "A query" })) as Preview
+  assert.equal(unset.output.credit_cost.maxCredits, 2, "an unset search depth may choose advanced")
+  assert.match(unset.output.credit_cost.summary, /budget up to 2 credits/)
+  const five = (await run(paidRuntime(), "plan_extract", { urls: ["https://example.com/1", "https://example.com/2", "https://example.com/3", "https://example.com/4", "https://example.com/5"] })) as Preview
+  assert.match(five.output.credit_cost.summary, /up to 1 for 5 pages/)
+  assert.equal(five.output.credit_cost.maxCredits, 1)
+  const eleven = (await run(paidRuntime(), "plan_extract", { urls: Array.from({ length: 11 }, (_, index) => `https://example.com/${index}`) })) as Preview
+  assert.match(eleven.output.credit_cost.summary, /up to 3 for 11 pages/)
+  assert.equal(eleven.output.credit_cost.maxCredits, 3)
 })
 
 test("the map and crawl costs follow the limit, and instructions double the map's", async () => {
   const mapped = await plan("tavily.map")
-  assert.match(mapped.cost, /up to 2 for a limit of 20/)
-  const instructed = (await run(runtimeFor(), "plan_map", { url: "https://example.com/", limit: 20, instructions: "Read the docs" })) as Preview
-  assert.match(instructed.cost, /2 credits per ten pages found, so up to 4/)
+  assert.match(mapped.output.credit_cost.summary, /up to 2 for a limit of 20/)
+  assert.equal(mapped.output.credit_cost.maxCredits, 2)
+  const instructed = (await run(paidRuntime(), "plan_map", { url: "https://example.com/", limit: 20, instructions: "Read the docs" })) as Preview
+  assert.match(instructed.output.credit_cost.summary, /2 credits per ten pages found, so up to 4/)
+  assert.equal(instructed.output.credit_cost.maxCredits, 4)
   const crawled = await plan("tavily.crawl")
-  assert.match(crawled.cost, /up to 4 credits for a limit of 10/)
+  assert.match(crawled.output.credit_cost.summary, /up to 4 credits for a limit of 10/)
+  assert.equal(crawled.output.credit_cost.maxCredits, 4)
 })
 
 test("the research preview says the task and its own depth, and warns that it takes minutes", async () => {
   const preview = await plan("tavily.research")
-  assert.match(preview.cost, /4 to 110 credits/)
+  assert.match(preview.output.credit_cost.summary, /4 to 110 credits/)
+  assert.equal(preview.output.credit_cost.maxCredits, 110)
   assert.equal(preview.changes.some((line) => line.includes("in minutes")), true)
+})
+
+test("every charged preview exposes an accurate numeric maxCredits bound for its exact parameters", async () => {
+  const cases: readonly (readonly [string, Readonly<Record<string, unknown>>, number])[] = [
+    ["plan_search", { query: "basic", search_depth: "basic" }, 1],
+    ["plan_search", { query: "fast", search_depth: "fast" }, 1],
+    ["plan_search", { query: "ultra-fast", search_depth: "ultra-fast" }, 1],
+    ["plan_search", { query: "advanced", search_depth: "advanced" }, 2],
+    ["plan_search", { query: "unset" }, 2],
+    ["plan_extract", { urls: ["https://example.com/page"], extract_depth: "basic" }, 1],
+    ["plan_extract", { urls: Array.from({ length: 6 }, (_, index) => `https://example.com/${index}`), extract_depth: "basic" }, 2],
+    ["plan_extract", { urls: ["https://example.com/page"], extract_depth: "advanced" }, 2],
+    ["plan_extract", { urls: Array.from({ length: 6 }, (_, index) => `https://example.com/${index}`), extract_depth: "advanced" }, 4],
+    ["plan_map", { url: "https://example.com/" }, 5],
+    ["plan_map", { url: "https://example.com/", limit: 20 }, 2],
+    ["plan_map", { url: "https://example.com/", limit: 20, instructions: "Read the docs" }, 4],
+    ["plan_map", { url: "https://example.com/", limit: 500, instructions: "Read the docs" }, 100],
+    ["plan_crawl", { url: "https://example.com/" }, 15],
+    ["plan_crawl", { url: "https://example.com/", limit: 10, instructions: "Only the changelog pages" }, 4],
+    ["plan_crawl", { url: "https://example.com/", limit: 8, instructions: "The changelog", extract_depth: "advanced" }, 6],
+    ["plan_research", { input: "A task", model: "mini" }, 110],
+    ["plan_research", { input: "A task", model: "pro" }, 250],
+    ["plan_research", { input: "A task", model: "auto" }, 250],
+    ["plan_research", { input: "A task" }, 250],
+  ]
+  for (const [method, input, expected] of cases) {
+    const preview = (await run(paidRuntime(), method as "plan_search", input)) as Preview
+    assert.equal(preview.output.credit_cost.maxCredits, expected, `${method} ${JSON.stringify(input)} bounds ${expected} credits`)
+  }
+})
+
+test("extract, map and crawl always request Tavily's usage report, and refuse include_usage false", async () => {
+  const cases: readonly (readonly [string, Record<string, unknown>, Record<string, unknown>])[] = [
+    ["plan_extract", { urls: ["https://example.com/page"] }, { urls: ["https://example.com/page"], include_usage: true }],
+    ["plan_extract", { urls: ["https://example.com/page"], include_usage: true }, { urls: ["https://example.com/page"], include_usage: true }],
+    ["plan_map", { url: "https://example.com/" }, { url: "https://example.com/", include_usage: true }],
+    ["plan_map", { url: "https://example.com/", include_usage: true }, { url: "https://example.com/", include_usage: true }],
+    ["plan_crawl", { url: "https://example.com/", limit: 5 }, { url: "https://example.com/", limit: 5, include_usage: true }],
+    ["plan_crawl", { url: "https://example.com/", include_usage: true }, { url: "https://example.com/", include_usage: true }],
+  ]
+  for (const [method, input, expected] of cases) {
+    const preview = (await run(paidRuntime(), method as "plan_map", input)) as Preview
+    assert.deepEqual(preview.output["input"], expected, `${method} requests usage automatically`)
+  }
+  for (const [method, input] of [
+    ["plan_extract", { urls: ["https://example.com/page"], include_usage: false }],
+    ["plan_map", { url: "https://example.com/", include_usage: false }],
+    ["plan_crawl", { url: "https://example.com/", include_usage: false }],
+  ] as const) {
+    const runtime = paidRuntime()
+    const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+    const refusal = await refusalOfCall(() => run(runtime, method, input))
+    assert.equal(refusal?.code, "INPUT_INVALID", `${method} refuses include_usage false`)
+    assert.match(refusal?.message ?? "", /usage/i)
+    assert.equal(tools.calls.length, 0)
+  }
 })
 
 test("a parameter this plugin cannot pass is refused before anything is planned", async () => {
@@ -194,7 +308,8 @@ test("a parameter this plugin cannot pass is refused before anything is planned"
     ["plan_search", { query: "A query", start_date: "2026-02-01", end_date: "2026-01-01" }],
     ["plan_search", { query: "A query", topic: "news", country: "Germany" }],
     ["plan_extract", { urls: [] }],
-    ["plan_extract", { urls: ["http://example.com/page"] }],
+    ["plan_extract", { urls: ["ftp://example.com/page"] }],
+    ["plan_extract", { urls: ["file:///etc/passwd"] }],
     // A page address that carries a sign-in: the plugin refuses it rather than send a password to Tavily.
     ["plan_extract", { urls: [`https://person:${"s".repeat(8)}@example.com/page`] }],
     ["plan_extract", { urls: ["https://example.com/page", "https://example.com/page"] }],
@@ -203,28 +318,28 @@ test("a parameter this plugin cannot pass is refused before anything is planned"
     ["plan_research", { input: "A task", model: "maxi" }],
   ]
   for (const [method, input] of refused) {
-    const refusal = await refusalOfCall(() => run(runtimeFor(), method as "plan_search", input))
+    const refusal = await refusalOfCall(() => run(paidRuntime(), method as "plan_search", input))
     assert.equal(refusal?.code, "INPUT_INVALID", `${method} with ${JSON.stringify(input)} is refused`)
     assert.match(refusal?.message ?? "", /Next step: /)
   }
 })
 
 test("a trimmed string is what the plan holds, and a value that is present but unusable is refused rather than dropped", async () => {
-  const preview = (await run(runtimeFor(), "plan_search", { query: "  spaced  ", include_images: true })) as Preview
+  const preview = (await run(paidRuntime(), "plan_search", { query: "  spaced  ", include_images: true })) as Preview
   assert.deepEqual(preview.output["input"], { query: "spaced", include_images: true })
-  const dropped = await refusalOfCall(() => run(runtimeFor(), "plan_search", { query: "A query", include_images: "yes" }))
+  const dropped = await refusalOfCall(() => run(paidRuntime(), "plan_search", { query: "A query", include_images: "yes" }))
   assert.equal(dropped?.code, "INPUT_INVALID")
 })
 
 test("select_domains takes the regular expressions Tavily matches with, not bare hostnames", async () => {
-  const preview = (await run(runtimeFor(), "plan_map", { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })) as Preview
-  assert.deepEqual(preview.output["input"], { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })
-  const crawled = (await run(runtimeFor(), "plan_crawl", { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })) as Preview
-  assert.deepEqual(crawled.output["input"], { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })
+  const preview = (await run(paidRuntime(), "plan_map", { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })) as Preview
+  assert.deepEqual(preview.output["input"], { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"], include_usage: true })
+  const crawled = (await run(paidRuntime(), "plan_crawl", { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"] })) as Preview
+  assert.deepEqual(crawled.output["input"], { url: "https://example.com/", select_domains: ["^docs\\.example\\.com$"], include_usage: true })
   // A pattern is bounded like select_paths: a control character or an empty list is refused.
-  const control = await refusalOfCall(() => run(runtimeFor(), "plan_map", { url: "https://example.com/", select_domains: ["docs\u0007.example.com"] }))
+  const control = await refusalOfCall(() => run(paidRuntime(), "plan_map", { url: "https://example.com/", select_domains: ["docs\u0007.example.com"] }))
   assert.equal(control?.code, "INPUT_INVALID")
-  const empty = await refusalOfCall(() => run(runtimeFor(), "plan_map", { url: "https://example.com/", select_domains: [] }))
+  const empty = await refusalOfCall(() => run(paidRuntime(), "plan_map", { url: "https://example.com/", select_domains: [] }))
   assert.equal(empty?.code, "INPUT_INVALID")
 })
 
@@ -238,7 +353,7 @@ test("every array a plan takes refuses an empty list, as its schema says", async
     ["plan_crawl", { url: "https://example.com/", select_domains: [] }],
   ]
   for (const [method, input] of refused) {
-    const refusal = await refusalOfCall(() => run(runtimeFor(), method as "plan_search", input))
+    const refusal = await refusalOfCall(() => run(paidRuntime(), method as "plan_search", input))
     assert.equal(refusal?.code, "INPUT_INVALID", `${method} with ${JSON.stringify(input)} is refused`)
   }
 })
@@ -270,7 +385,7 @@ test("the largest multibyte input of every action stays well inside the register
     ["tavily.research", { input: multibyte.repeat(2000) }],
   ]
   for (const [id, input] of cases) {
-    const runtime = runtimeFor()
+    const runtime = paidRuntime()
     const preview = (await run(runtime, actionOf(id).plan as "plan_search", input, "work")) as Preview
     const bytes = new TextEncoder().encode(JSON.stringify(preview)).length
     assert.ok(bytes < 32_768, `${id}'s plan is ${bytes} bytes, over half the 65,536-byte limit`)
@@ -279,28 +394,23 @@ test("the largest multibyte input of every action stays well inside the register
   }
 })
 
-test("an extract whose multibyte URLs are over the byte budget is refused with INPUT_INVALID, never by the register", async () => {
+test("an extract whose multibyte URLs are over the byte budget is refused with INPUT_INVALID before any provider call", async () => {
   // Twenty 3-byte URLs of URL_MAX characters each are far over the 20,000-byte list budget.
   const urls = Array.from({ length: 20 }, (_, index) => `https://example.com/${"字".repeat(600)}${index}`)
-  const refusal = await refusalOfCall(() => run(runtimeFor(), "plan_extract", { urls }))
+  const runtime = paidRuntime()
+  const truth = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+  const refusal = await refusalOfCall(() => run(runtime, "plan_extract", { urls }))
   assert.equal(refusal?.code, "INPUT_INVALID")
   assert.doesNotMatch(refusal?.message ?? "", /UNAVAILABLE/)
   assert.doesNotMatch(refusal?.message ?? "", /the plan is \d+ bytes/)
-  // The register proves the same thing: the handler refuses before the plan store counts a byte.
-  const harness = await registerHarness()
-  try {
-    const refused = await codeOfCall(() => harness.call("plan_extract", { urls, account: "work" }))
-    assert.equal(refused, "INPUT_INVALID")
-  } finally {
-    await harness.dispose()
-  }
+  assert.equal(truth.calls.length, 0)
 })
 
 // ── The commits ─────────────────────────────────────────────────────────
 
 test("a commit runs the exact vendor tool with the exact parameters and answers its result untrusted", async () => {
   for (const id of Object.keys(ACTION_VALUES) as (keyof typeof ACTION_VALUES)[]) {
-    const runtime = runtimeFor()
+    const runtime = paidRuntime()
     const tools = runtime.tool as unknown as { readonly calls: readonly { account: string; tool: string; input: unknown }[] }
     const preview = await plan(id, "work", runtime)
     const committed = await commit(id, preview, "work", runtime)
@@ -316,6 +426,15 @@ test("a commit runs the exact vendor tool with the exact parameters and answers 
     assert.equal(committed.output.trust, "untrusted")
     assert.equal(committed.trust, "untrusted")
     assert.notEqual(committed.output.result, undefined)
+    assert.deepEqual(committed.output.usage, {
+      source: "provider-reported",
+      unit: "credits",
+      credits: committed.output.usage.credits,
+      maxCredits: preview.output.credit_cost.maxCredits,
+      withinBound: true,
+      hostSettlement: "not-claimed",
+    })
+    assert.ok(committed.output.usage.credits >= 0 && committed.output.usage.credits <= preview.output.credit_cost.maxCredits)
   }
 })
 
@@ -408,7 +527,7 @@ test("each commit forwards every vendor parameter it was given, by name", async 
     ["plan_research", { input: "A thorough task", model: "pro" }, { input: "A thorough task", model: "pro" }],
   ]
   for (const [method, input, expected] of cases) {
-    const runtime = runtimeFor()
+    const runtime = paidRuntime()
     const tools = runtime.tool as unknown as { readonly calls: readonly { input: unknown }[] }
     const preview = (await run(runtime, method as "plan_search", input)) as Preview
     assert.deepEqual(preview.output["input"], expected, `${method} normalises to exactly the vendor's parameters`)
@@ -419,7 +538,7 @@ test("each commit forwards every vendor parameter it was given, by name", async 
 })
 
 test("a commit refuses a plan another action answered", async () => {
-  const runtime = runtimeFor()
+  const runtime = paidRuntime()
   const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
   const research = await plan("tavily.research", "work", runtime)
   const refusal = await refusalOfCall(() => commit("tavily.search", research, "work", runtime))
@@ -428,7 +547,7 @@ test("a commit refuses a plan another action answered", async () => {
 })
 
 test("a commit refuses a plan another alias made", async () => {
-  const runtime = runtimeFor()
+  const runtime = paidRuntime()
   const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
   const personal = await plan("tavily.search", "personal", runtime)
   const refusal = await refusalOfCall(() => commit("tavily.search", personal, "work", runtime))
@@ -438,7 +557,7 @@ test("a commit refuses a plan another alias made", async () => {
 })
 
 test("a commit refuses a plan whose parameters were changed after the preview", async () => {
-  const runtime = runtimeFor()
+  const runtime = paidRuntime()
   const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
   const preview = await plan("tavily.search", "work", runtime)
   const tampered = { ...preview, output: { ...preview.output, input: { ...(preview.output["input"] as object), query: ` ${String((preview.output["input"] as Record<string, unknown>)["query"])} ` } } }
@@ -447,64 +566,103 @@ test("a commit refuses a plan whose parameters were changed after the preview", 
   assert.equal(tools.calls.length, 0)
 })
 
-test("a commit refuses a plan whose tool, trust mark, sentences or cost are not the ones this plugin writes", async () => {
-  const runtime = runtimeFor()
+test("a commit refuses a plan whose reviewed summary, cost, parties or call changed after the preview even with valid shapes", async () => {
+  const runtime = paidRuntime()
   const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
   const preview = await plan("tavily.search", "work", runtime)
   const variants = [
     { ...preview, output: { ...preview.output, tool: "tavily_research" } },
     { ...preview, output: { ...preview.output, trust: "trusted" } },
+    { ...preview, output: { ...preview.output, account: "personal" } },
+    { ...preview, output: { ...preview.output, input: { ...(preview.output["input"] as Record<string, unknown>), max_results: 10 } } },
     { ...preview, changes: [] },
     { ...preview, changes: [...preview.changes, "x".repeat(501)] },
+    { ...preview, changes: preview.changes.map((line, index) => (index === 0 ? "Read a different page instead." : line)) },
     { ...preview, reaches: [] },
     { ...preview, reaches: [{ id: "" }] },
+    { ...preview, reaches: [{ id: "tavily-account:other", label: "Tavily account other" }] },
     { ...preview, cost: "" },
     { ...preview, cost: undefined },
+    { ...preview, cost: "Tavily bills 0 credits. The plugin sets no limit." },
+    { ...preview, cost: { usd_micros: 1, currency: "USD", kind: "bound" } },
+    { ...preview, cost: { usd_micros: 0, currency: "USD", kind: "estimate" } },
+    { ...preview, cost: { ...preview.cost, limit: preview.cost.limit + 1 } },
+    { ...preview, cost: { ...preview.cost, unit: "calls" } },
+    { ...preview, cost: { ...preview.cost, note: "changed" } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, maxCredits: preview.output.credit_cost.maxCredits + 1 } } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, maxCredits: 0 } } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, price: { ...preview.output.credit_cost.price, status: "unknown", usdPerCredit: 0 } } } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, price: { ...preview.output.credit_cost.price, usdPerCredit: 0.01 } } } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, schedule: { ...preview.output.credit_cost.schedule, status: "verified" } } } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, schedule: { ...preview.output.credit_cost.schedule, source: "https://example.com/pricing" } } } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, schedule: { ...preview.output.credit_cost.schedule, retrievedOn: "2026-12-23" } } } },
+    { ...preview, output: { ...preview.output, credit_cost: { ...preview.output.credit_cost, summary: "Tavily bills 0 credits. The plugin sets no limit." } } },
   ]
   for (const variant of variants) {
     const refusal = await refusalOfCall(() => commit("tavily.search", variant as unknown as Preview, "work", runtime))
-    assert.equal(refusal?.code, "PLAN_INVALID", `the plan ${JSON.stringify(variant).slice(0, 90)} is refused`)
+    assert.equal(refusal?.code, "PLAN_INVALID", `the plan ${JSON.stringify(variant).slice(0, 120)} is refused`)
   }
   assert.equal(tools.calls.length, 0)
 })
 
-test("a change line of exactly 500 characters is accepted, and one of 501 is refused", async () => {
-  const runtime = runtimeFor()
+test("a commit forwards exactly the reviewed provider parameters and refuses a post-preview parameter change", async () => {
+  for (const id of Object.keys(ACTION_VALUES) as (keyof typeof ACTION_VALUES)[]) {
+    const runtime = paidRuntime()
+    const tools = runtime.tool as unknown as { readonly calls: readonly { input: unknown }[] }
+    const preview = await plan(id, "work", runtime)
+    const tampered = {
+      ...preview,
+      output: { ...preview.output, input: { ...(preview.output["input"] as Record<string, unknown>), ...(id === "tavily.search" ? { query: "Changed query" } : id === "tavily.research" ? { input: "Changed task" } : id === "tavily.extract" ? { urls: ["https://example.com/other"] } : { limit: 1 }) } },
+    }
+    const refused = await refusalOfCall(() => commit(id, tampered as Preview, "work", runtime))
+    assert.equal(refused?.code, "PLAN_INVALID", `${id} refuses changed provider parameters`)
+    assert.equal(tools.calls.length, 0, `${id} never runs a changed provider call`)
+    const committed = await commit(id, preview, "work", runtime)
+    assert.equal(tools.calls.length, 1, `${id} runs once`)
+    assert.deepEqual(tools.calls[0]?.input, preview.output["input"], `${id} forwards the reviewed provider parameters exactly`)
+    assert.deepEqual(committed.output.input, preview.output["input"])
+  }
+})
+
+test("any changed summary line is refused at commit, even one within the 500-character bound", async () => {
+  const runtime = paidRuntime()
   const preview = (await run(runtime, "plan_search", { query: "q".repeat(400) })) as Preview
-  const exact = preview.changes.map((line, index) => (index === 0 ? "c".repeat(500) : line))
-  const accepted = await refusalOfCall(() => commit("tavily.search", { ...preview, changes: exact } as Preview, "work", runtime))
-  assert.equal(accepted, undefined, "a 500-character line is within the contract's bound")
+  const within = preview.changes.map((line, index) => (index === 0 ? "c".repeat(500) : line))
+  const accepted = await refusalOfCall(() => commit("tavily.search", { ...preview, changes: within } as Preview, "work", runtime))
+  assert.equal(accepted?.code, "PLAN_INVALID", "a changed summary fails the reviewed-summary match even at 500 characters")
   const over = preview.changes.map((line, index) => (index === 0 ? "c".repeat(501) : line))
   const refused = await refusalOfCall(() => commit("tavily.search", { ...preview, changes: over } as Preview, "work", runtime))
   assert.equal(refused?.code, "PLAN_INVALID")
 })
 
 test("a preview whose own sentences would exceed the bound is cut, never returned too long", async () => {
-  const preview = (await run(runtimeFor(), "plan_search", { query: "q".repeat(400), include_domains: Array.from({ length: 20 }, (_, index) => `site${index}.example.com`) })) as Preview
+  const preview = (await run(paidRuntime(), "plan_search", { query: "q".repeat(400), include_domains: Array.from({ length: 20 }, (_, index) => `site${index}.example.com`) })) as Preview
   for (const line of preview.changes) assert.ok(line.length <= 500, `a line is ${line.length} characters`)
   assert.ok(preview.changes.length <= 20)
 })
 
-test("a commit reports a sign-in failure Tavily answers inside a successful result", async () => {
-  const runtime = runtimeFor({ tool: fakeTools({ answers: { tavily_search: { error: "invalid api key", status: 401 } } }) })
+test("a commit reports a sign-in failure Tavily answers inside a successful result, and gives no automatic retry", async () => {
+  const runtime = paidRuntime({ tool: fakeTools({ answers: { tavily_search: { error: "invalid api key", status: 401 } } }) })
   const preview = await plan("tavily.search", "work", runtime)
   const refusal = await refusalOfCall(() => commit("tavily.search", preview, "work", runtime))
   assert.equal(refusal?.code, "NEEDS_SIGN_IN")
-  const rate = runtimeFor({ tool: fakeTools({ answers: { tavily_search: { error: "slow down", status: 429 } } }) })
+  const rate = paidRuntime({ tool: fakeTools({ answers: { tavily_search: { error: "slow down", status: 429 } } }) })
   const ratePreview = await plan("tavily.search", "work", rate)
   const limited = await refusalOfCall(() => commit("tavily.search", ratePreview, "work", rate))
   assert.equal(limited?.code, "RATE_LIMITED")
-  const spent = runtimeFor({ tool: fakeTools({ answers: { tavily_search: { error: "over your plan", status: 432 } } }) })
+  assert.match(limited?.message ?? "", /no automatic retry/i)
+  const spent = paidRuntime({ tool: fakeTools({ answers: { tavily_search: { error: "over your plan", status: 432 } } }) })
   const spentPreview = await plan("tavily.search", "work", spent)
   const exhausted = await refusalOfCall(() => commit("tavily.search", spentPreview, "work", spent))
   assert.equal(exhausted?.code, "UNAVAILABLE")
+  assert.match(exhausted?.message ?? "", /Do not retry automatically/i)
 })
 
 test("a commit reports a research failure the server wrote as text", async () => {
   // Tavily's server answers a failure as an ordinary result whose text begins `Research Error:`.
   const answers = { content: [{ type: "text" as const, text: "Research Error: quota exceeded" }] }
   const tools = fakeTools()
-  const runtime = runtimeFor({
+  const runtime = paidRuntime({
     tool: {
       list: async () => {
         const listed = await tools.list()
@@ -519,7 +677,7 @@ test("a commit reports a research failure the server wrote as text", async () =>
 })
 
 test("a vendor failure line is redacted, so a token or an address in it is never repeated", async () => {
-  const runtime = runtimeFor({ tool: fakeTools({ answers: { tavily_search: { error: "invalid key sk-abcdefghijklmnopqrstuvwxyz at https://api.example.com/v1?token=secretvalue", status: 401 } } }) })
+  const runtime = paidRuntime({ tool: fakeTools({ answers: { tavily_search: { error: "invalid key sk-abcdefghijklmnopqrstuvwxyz at https://api.example.com/v1?token=secretvalue", status: 401 } } }) })
   const preview = await plan("tavily.search", "work", runtime)
   const refusal = await refusalOfCall(() => commit("tavily.search", preview, "work", runtime))
   assert.equal(refusal?.code, "NEEDS_SIGN_IN")
@@ -529,49 +687,63 @@ test("a vendor failure line is redacted, so a token or an address in it is never
 })
 
 test("a tool the alias's server does not list is refused rather than guessed at", async () => {
-  const runtime = runtimeFor({ tool: fakeTools({ without: ["tavily_map"] }) })
+  const runtime = paidRuntime({ tool: fakeTools({ without: ["tavily_map"] }) })
   const preview = await plan("tavily.map", "work", runtime)
   const refusal = await refusalOfCall(() => commit("tavily.map", preview, "work", runtime))
   assert.equal(refusal?.code, "UNAVAILABLE")
   assert.match(refusal?.message ?? "", /lists no tavily_map/)
 })
 
-test("a tool that throws is a contract refusal, never the vendor's own message", async () => {
-  const runtime = runtimeFor({ tool: fakeTools({ fail: { tavily_crawl: new Error("MCP server \"tavily-work\" requires user authorization") } }) })
+test("a tool that throws is a contract refusal, never the vendor's own message, and an uncertain call is not retried", async () => {
+  const runtime = paidRuntime({ tool: fakeTools({ fail: { tavily_crawl: new Error("MCP server \"tavily-work\" requires user authorization") } }) })
   const preview = await plan("tavily.crawl", "work", runtime)
   const refusal = await refusalOfCall(() => commit("tavily.crawl", preview, "work", runtime))
   assert.equal(refusal?.code, "NEEDS_SIGN_IN")
-  const broken = runtimeFor({ tool: fakeTools({ fail: { tavily_crawl: new Error("connect ECONNREFUSED 10.0.0.1") } }) })
+
+  const brokenTransport = fakeTools({ fail: { tavily_crawl: new Error("connect ECONNREFUSED 10.0.0.1") } })
+  const broken = paidRuntime({ tool: brokenTransport })
   const brokenPreview = await plan("tavily.crawl", "work", broken)
   const unavailable = await refusalOfCall(() => commit("tavily.crawl", brokenPreview, "work", broken))
   assert.equal(unavailable?.code, "UNAVAILABLE")
+  assert.match(unavailable?.message ?? "", /uncertain/i)
+  assert.match(unavailable?.message ?? "", /Do not retry automatically/i)
+  assert.equal(brokenTransport.calls.length, 1, "the failed call is attempted once and never retried automatically")
+
+  const timeoutTransport = fakeTools({ fail: { tavily_search: Object.assign(new Error("request timed out"), { name: "TimeoutError" }) } })
+  const timeout = paidRuntime({ tool: timeoutTransport })
+  const timeoutPreview = await plan("tavily.search", "work", timeout)
+  const timedOut = await refusalOfCall(() => commit("tavily.search", timeoutPreview, "work", timeout))
+  assert.equal(timedOut?.code, "UNAVAILABLE")
+  assert.match(timedOut?.message ?? "", /uncertain|timed out/i)
+  assert.match(timedOut?.message ?? "", /Do not retry automatically/i)
+  assert.equal(timeoutTransport.calls.length, 1, "a timed-out call is attempted once and never retried automatically")
 })
 
 test("an inner tool the host's permission gate blocked keeps PERMISSION_DENIED, not a server failure", async () => {
   // OpenCode throws a tagged error for a blocked or declined inner tool: a person's decision, never UNAVAILABLE.
   const blocked = Object.assign(new Error("the tool is blocked"), { _tag: "Permission.BlockedError" })
-  const runtime = runtimeFor({ tool: fakeTools({ fail: { tavily_search: blocked } }) })
+  const runtime = paidRuntime({ tool: fakeTools({ fail: { tavily_search: blocked } }) })
   const preview = await plan("tavily.search", "work", runtime)
   const refusal = await refusalOfCall(() => commit("tavily.search", preview, "work", runtime))
   assert.equal(refusal?.code, "PERMISSION_DENIED")
   const declinedError = Object.assign(new Error("the person declined"), { code: "PERMISSION_DENIED" })
-  const second = runtimeFor({ tool: fakeTools({ fail: { tavily_map: declinedError } }) })
+  const second = paidRuntime({ tool: fakeTools({ fail: { tavily_map: declinedError } }) })
   const mapPreview = await plan("tavily.map", "work", second)
   const denied = await refusalOfCall(() => commit("tavily.map", mapPreview, "work", second))
   assert.equal(denied?.code, "PERMISSION_DENIED")
   // A vendor message that merely mentions a word is still the vendor's failure, not a declined ask.
-  const vendor = runtimeFor({ tool: fakeTools({ fail: { tavily_extract: new Error("the page denied access, status 403") } }) })
+  const vendor = paidRuntime({ tool: fakeTools({ fail: { tavily_extract: new Error("the page denied access, status 403") } }) })
   const extractPreview = await plan("tavily.extract", "work", vendor)
   const vendorRefusal = await refusalOfCall(() => commit("tavily.extract", extractPreview, "work", vendor))
   assert.equal(vendorRefusal?.code, "NEEDS_SIGN_IN")
 })
 
 test("an alias whose server needs a sign-in is NEEDS_SIGN_IN, and one in error is UNAVAILABLE", async () => {
-  const needsAuth = runtimeFor({ mcp: { list: async () => ({ data: [{ name: "tavily-work", status: { status: "needs_auth" } }] }) } })
+  const needsAuth = paidRuntime({ mcp: { list: async () => ({ data: [{ name: "tavily-work", status: { status: "needs_auth" } }] }) } })
   const preview = await plan("tavily.search", "work", needsAuth)
   const refusal = await refusalOfCall(() => commit("tavily.search", preview, "work", needsAuth))
   assert.equal(refusal?.code, "NEEDS_SIGN_IN")
-  const failed = runtimeFor({ mcp: { list: async () => ({ data: [{ name: "tavily-work", status: { status: "failed", error: "boom" } }] }) } })
+  const failed = paidRuntime({ mcp: { list: async () => ({ data: [{ name: "tavily-work", status: { status: "failed", error: "boom" } }] }) } })
   const failedPreview = await plan("tavily.search", "work", failed)
   const error = await refusalOfCall(() => commit("tavily.search", failedPreview, "work", failed))
   assert.equal(error?.code, "UNAVAILABLE")
@@ -580,15 +752,31 @@ test("an alias whose server needs a sign-in is NEEDS_SIGN_IN, and one in error i
 // ── Through the register, and through act ───────────────────────────────
 
 /** The subset of the register context a host-free harness needs. */
+interface GuardEvent {
+  readonly sessionID?: string | undefined
+  readonly agent?: string | undefined
+  readonly action: string
+  readonly resources?: readonly string[] | undefined
+  readonly metadata?: Record<string, unknown> | undefined
+  readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string } | undefined
+  effect: "allow" | "deny" | "ask"
+  message?: string | undefined
+}
+
 interface Harness {
-  call(method: string, input?: Readonly<Record<string, unknown>>): Promise<unknown>
+  call(method: string, input?: Readonly<Record<string, unknown>>, options?: { readonly codemode?: boolean }): Promise<unknown>
   readonly tools: Map<string, { execute(input: unknown, context: unknown): Promise<{ output: unknown }> }>
+  readonly assertions: readonly { readonly action?: string; readonly metadata?: { readonly required?: unknown; readonly input?: unknown }; readonly save?: unknown }[]
+  readonly allowance: NonNullable<HandlerRuntime["mcpAllowance"]>
+  evaluate(event: GuardEvent): Promise<void>
   dispose(): Promise<void>
 }
 
 /** Register the handlers with a fake host: the real `register`, so plans are minted and refused as they would be. */
-async function registerHarness(runtime = runtimeFor(), options: Readonly<Record<string, unknown>> = { ...OPTIONS, access: "all" }): Promise<Harness> {
+async function registerHarness(runtime = paidRuntime(), options: Readonly<Record<string, unknown>> = { ...OPTIONS, access: "all" }): Promise<Harness> {
   const tools = new Map<string, { execute(input: unknown, context: unknown): Promise<{ output: unknown }> }>()
+  const assertions: { readonly action?: string; readonly metadata?: { readonly required?: unknown; readonly input?: unknown }; readonly save?: unknown }[] = []
+  const evaluateHooks: ((event: GuardEvent) => void | Promise<void>)[] = []
   const agents: { id: string; permissions: PermissionRule[] }[] = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
   const context = {
     options,
@@ -607,10 +795,12 @@ async function registerHarness(runtime = runtimeFor(), options: Readonly<Record<
       get: async () => ({ data: { permissions: agents[0]?.permissions ?? [] } }),
     },
     tool: {
-      async transform(callback: (editor: { namespace(namespace: unknown): void; add(tool: { id: string; execute(input: unknown, context: unknown): Promise<{ output: unknown }> }): void }) => void) {
+      async transform(callback: (editor: { namespace(namespace: unknown): void; add(tool: { id: string; execute(input: unknown, context: unknown): Promise<{ output: unknown }> }): void; list(): readonly never[]; update(): undefined }) => void) {
         callback({
           namespace: () => undefined,
           add: (tool) => tools.set(String((tool as unknown as { name: string }).name), tool),
+          list: () => [],
+          update: () => undefined,
         })
         return { dispose: async () => undefined }
       },
@@ -618,24 +808,35 @@ async function registerHarness(runtime = runtimeFor(), options: Readonly<Record<
     },
     permission: {
       // The host's own check: the agent's rules, which are the access rules `register` generated for this level.
-      async assert(input: { readonly action: string; readonly resources: readonly string[] }) {
+      async assert(input: { readonly action: string; readonly resources: readonly string[]; readonly metadata?: { readonly required?: unknown; readonly input?: unknown }; readonly save?: unknown }) {
+        assertions.push(input)
         for (const resource of input.resources) {
           if (evaluate(agents[0]?.permissions ?? [], input.action, resource) === "deny") {
             throw new Error(`Permission.BlockedError: ${input.action} is denied for ${resource}`)
           }
         }
       },
-      hook: async () => ({ dispose: async () => undefined }),
+      hook: async (name: "evaluate", callback: (event: GuardEvent) => void | Promise<void>) => {
+        if (name === "evaluate") evaluateHooks.push(callback)
+        return { dispose: async () => undefined }
+      },
     },
     session: { get: async () => ({ agent: "build", permissions: [] }) },
     rpc: {
       register: async () => ({ events: { emit: async () => undefined }, dispose: async () => undefined }),
     },
   }
-  const registration = await register(context as unknown as RegisterContext, manifest, handlersFor(runtime))
+  const registration = await register(context as unknown as RegisterContext, manifest, handlersFor(runtime), runtime.mcpAllowance === undefined ? undefined : { mcpGuard: runtime.mcpAllowance })
+  const allowance = runtime.mcpAllowance
+  if (allowance === undefined) throw new Error("the test runtime needs an allowance")
   return {
     tools,
-    async call(method, input = {}) {
+    assertions,
+    allowance,
+    async evaluate(event) {
+      for (const hook of evaluateHooks) await hook(event)
+    },
+    async call(method, input = {}, callOptions = {}) {
       const tool = tools.get(method)
       if (tool === undefined) throw new Error(`the register installed no ${method}`)
       const result = await tool.execute(input, {
@@ -645,6 +846,7 @@ async function registerHarness(runtime = runtimeFor(), options: Readonly<Record<
         id: "call_test",
         signal: new AbortController().signal,
         progress: async () => undefined,
+        ...(callOptions.codemode === true ? { codemode: true } : {}),
       })
       return result.output
     },
@@ -655,7 +857,7 @@ async function registerHarness(runtime = runtimeFor(), options: Readonly<Record<
 }
 
 test("every plan through the register answers the contract's plan shape, and its commit takes only the planId", () => {
-  const entries = methodEntries(manifest, handlersFor(runtimeFor()))
+  const entries = methodEntries(manifest, handlersFor(paidRuntime()))
   for (const action of manifest.actions) {
     const preview = entries.find((entry) => entry.name === action.preview)
     const commit = entries.find((entry) => entry.name === action.commit)
@@ -669,76 +871,375 @@ test("every plan through the register answers the contract's plan shape, and its
 })
 
 test("the handler table declares exactly the manifest's non-MCP methods", () => {
-  const table = Object.keys(handlersFor(runtimeFor())).sort()
+  const table = Object.keys(handlersFor(paidRuntime())).sort()
   const declared = Object.keys(manifest.methods)
     .filter((name) => !name.startsWith("mcp:"))
     .sort()
   assert.deepEqual(table, declared)
-  for (const [name, handler] of Object.entries(handlersFor(runtimeFor()))) {
+  for (const [name, handler] of Object.entries(handlersFor(paidRuntime()))) {
     assert.ok(handler.description.length > 40, `${name} describes itself for the agent`)
   }
 })
 
-test("the register mints a planId, commits it once, and a second commit of the same id never runs the tool again", async () => {
+test("every plan works through the register on stock OpenCode, answers the unknown-price cost shape and commits after confirmation", async () => {
   const runtime = runtimeFor()
   const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
   const harness = await registerHarness(runtime)
   try {
-    const planned = (await harness.call("plan_search", { ...ACTION_VALUES["tavily.search"], account: "work" })) as { planId: string; method: string; changes: string[]; cost: string; trust: string }
-    assert.match(planned.planId, /^[A-Za-z0-9_-]{16,}$/)
-    assert.equal(planned.method, "commit_search")
-    assert.equal(tools.calls.length, 0, "the plan ran nothing")
-    const first = (await harness.call("commit_search", { planId: planned.planId })) as Committed
-    assert.equal(tools.calls.length, 1)
-    assert.equal(first.output.account, "work")
-    const second = (await harness.call("commit_search", { planId: planned.planId })) as Committed
-    assert.deepEqual(second, first, "a replay answers the first result")
-    assert.equal(tools.calls.length, 1, "a replay never runs the tool again")
+    for (const codemode of [false, true]) {
+      const before = tools.calls.length
+      const preview = (await harness.call("plan_search", { ...ACTION_VALUES["tavily.search"], account: "work" }, { codemode })) as Preview & { planId: string }
+      assert.equal(preview.method, "commit_search")
+      assert.deepEqual(preview.cost, {
+        kind: "unknown",
+        unit: "credits",
+        limit: preview.output.credit_cost.maxCredits,
+        note: preview.output.credit_cost.price.note,
+      })
+      assert.equal("usd_micros" in preview.cost, false)
+      assert.equal(tools.calls.length, before, "the preview spends nothing")
+      const committed = await harness.call("commit_search", { planId: preview.planId }, { codemode })
+      assert.equal(tools.calls.length, before + 1, "the confirmed commit runs its one tool")
+      assert.equal((committed as Committed).output.account, "work")
+      const ask = harness.assertions.find((entry) => entry.action === `tavily.commit_search`)
+      assert.ok(ask !== undefined)
+      assert.equal(ask.metadata?.required, true)
+      assert.equal(typeof ask.metadata?.input, "object")
+      assert.equal(ask.save, undefined)
+    }
   } finally {
     await harness.dispose()
   }
 })
 
-test("the register refuses a commit whose planId belongs to another action", async () => {
-  const runtime = runtimeFor()
+test("only the five action-backed raw tools carry an ask, and no wildcard row is declared", () => {
+  assert.deepEqual(Object.keys(MCP_ROUTES).sort(), ["tavily_crawl", "tavily_extract", "tavily_map", "tavily_research", "tavily_search"])
+  for (const tool of Object.keys(MCP_ROUTES)) {
+    assert.equal(manifest.methods[`mcp:${tool}`]?.effect, "ask", tool)
+  }
+  assert.equal(manifest.methods["mcp:*"], undefined)
+})
+
+test("a direct raw write asks, the commit's fresh inner call is allowed once, and release ends it", async () => {
+  const harness = await registerHarness()
+  try {
+    const action = "tavily-work_tavily_search"
+    const event = (id?: string): { readonly sessionID: string; readonly agent: string; readonly action: string; readonly resources: readonly string[]; readonly metadata: Record<string, unknown>; readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string }; effect: "allow" | "ask" | "deny"; message?: string } => ({
+      sessionID: "ses_test",
+      agent: "build",
+      action,
+      resources: ["*"],
+      metadata: {},
+      effect: "allow",
+      ...(id === undefined ? {} : { source: { type: "tool", messageID: "msg_guard", id } }),
+    })
+    const direct = event("call_direct")
+    await harness.evaluate(direct)
+    assert.equal(direct.effect, "ask")
+    assert.equal(direct.metadata["required"], true)
+    assert.equal(direct.metadata["cost"], "price unknown")
+    const inner = event("call_inner")
+    const release = harness.allowance.dispatch("call_inner", action)
+    await harness.evaluate(inner)
+    assert.equal(inner.effect, "allow")
+    const other = event("call_other")
+    await harness.evaluate(other)
+    assert.equal(other.effect, "ask")
+    assert.equal(other.metadata["required"], true)
+    release()
+    const after = event("call_inner")
+    await harness.evaluate(after)
+    assert.equal(after.effect, "ask")
+    assert.equal(after.metadata["required"], true)
+    const unknown = { sessionID: "ses_test", agent: "build", action: "tavily-work_tavily_delete_all", resources: ["*"], metadata: {}, effect: "allow" as const, source: { type: "tool" as const, messageID: "msg_guard", id: "call_inner" } }
+    await harness.evaluate(unknown)
+    assert.equal(unknown.effect, "ask", "an unknown raw tool requires a fresh confirmation")
+  } finally {
+    await harness.dispose()
+  }
+  // Under read-only, a direct raw write is still denied.
+  const readonly = await registerHarness(paidRuntime(), { ...OPTIONS, access: "read-only" })
+  try {
+    const blocked = { sessionID: "ses_test", agent: "build", action: "tavily-work_tavily_search", resources: ["*"], metadata: {}, effect: "allow" as "allow" | "ask" | "deny", source: { type: "tool" as const, messageID: "msg_guard", id: "call_direct" } }
+    await readonly.evaluate(blocked)
+    assert.equal(blocked.effect, "deny")
+  } finally {
+    await readonly.dispose()
+  }
+})
+
+test("a planned commit's inner vendor call carries a fresh call id and succeeds through the shared allowance", async () => {
+  const allowance = createMcpActionAllowance({ plugin: manifest.plugin.name, aliases: ["work", "personal"], manifest, routes: mcpRoutesFor(["work", "personal"]) })
+  const events: { readonly action: string; readonly id?: string | undefined; readonly effect: "allow" | "deny" }[] = []
+  const base = fakeTools()
+  const wrapped = {
+    ...base,
+    async list() {
+      return (await base.list()).map((tool) => ({
+        ...tool,
+        async execute(input: unknown, context: unknown) {
+          const id = context !== null && typeof context === "object" ? (context as { id?: unknown }).id : undefined
+          const allowed = typeof id === "string" && allowance.allows(id, tool.id)
+          events.push({ action: tool.id, ...(typeof id === "string" ? { id } : {}), effect: allowed ? "allow" : "deny" })
+          if (!allowed) throw Object.assign(new Error(`${tool.id} is denied`), { _tag: "Permission.BlockedError", code: "PERMISSION_DENIED" })
+          return tool.execute(input, context as never)
+        },
+      }))
+    },
+  } as unknown as ToolHost
+  const runtime = runtimeFor({ tool: wrapped, mcpAllowance: allowance })
   const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
-  const harness = await registerHarness(runtime)
+  const preview = await plan("tavily.search", "work", runtime)
+  const committed = await commit("tavily.search", preview, "work", runtime)
+  assert.equal(committed.output.account, "work")
+  assert.equal(tools.calls.length, 1)
+  const inner = events.find((entry) => entry.action === "tavily-work_tavily_search")
+  assert.ok(inner !== undefined)
+  assert.match(inner.id ?? "", /^call_[0-9a-f-]{36}$/)
+  assert.equal(inner.effect, "allow")
+})
+
+test("extract, map and crawl accept http addresses as well as https addresses", async () => {
+  const extractPreview = (await run(paidRuntime(), "plan_extract", { urls: ["http://example.com/page"] })) as Preview
+  assert.deepEqual(extractPreview.output["input"], { urls: ["http://example.com/page"], include_usage: true })
+  const mapPreview = (await run(paidRuntime(), "plan_map", { url: "http://example.com/" })) as Preview
+  assert.deepEqual(mapPreview.output["input"], { url: "http://example.com/", include_usage: true })
+  const crawlPreview = (await run(paidRuntime(), "plan_crawl", { url: "http://example.com/" })) as Preview
+  assert.deepEqual(crawlPreview.output["input"], { url: "http://example.com/", include_usage: true })
+  const runtime = paidRuntime()
+  const tools = runtime.tool as unknown as { readonly calls: readonly { input: unknown }[] }
+  const preview = (await run(runtime, "plan_extract", { urls: ["http://example.com/page"] })) as Preview
+  await run(runtime, "commit_extract", { planId: "p" }, "work", { plan: { ...preview, planId: "p" } })
+  assert.deepEqual(tools.calls[0]?.input, { urls: ["http://example.com/page"], include_usage: true })
+})
+
+test("plan_research accepts files, lists their names and sizes first in changes, and forwards them on commit", async () => {
+  const files = [
+    { name: "notes.txt", data: "c3ludGhldGlj" },
+    { name: "brief.md", data: "aGVsbG8=", type: "base64" as const },
+  ]
+  const runtime = paidRuntime()
+  const tools = runtime.tool as unknown as { readonly calls: readonly { input: unknown }[] }
+  const preview = (await run(runtime, "plan_research", { input: "Compare both notes", model: "mini", files }, "work")) as Preview
+  assert.equal(tools.calls.length, 0)
+  assert.deepEqual(preview.output["input"], { input: "Compare both notes", model: "mini", files })
+  const first = preview.changes[0] ?? ""
+  assert.match(first, /notes\.txt \(9 bytes\)/)
+  assert.match(first, /brief\.md \(5 bytes\)/)
+  assert.ok(first.indexOf("notes.txt (9 bytes)") < 160)
+  assert.ok(first.indexOf("brief.md (5 bytes)") < 160)
+
+  const committed = (await run(runtime, "commit_research", { planId: "plan_files" }, "work", { plan: { ...preview, planId: "plan_files" } })) as Committed
+  assert.equal(tools.calls.length, 1)
+  assert.deepEqual(tools.calls[0]?.input, { input: "Compare both notes", model: "mini", files })
+  assert.deepEqual(committed.output.input, { input: "Compare both notes", model: "mini", files })
+
+  // Invalid file entries and oversized attachments are refused before any provider call.
+  const badCases: readonly unknown[] = [
+    [],
+    "notes.txt",
+    [{ name: "notes.txt" }],
+    [{ name: "notes.txt", data: "aGVsbG8=", extra: true }],
+    [{ name: "notes.txt", data: "aGVsbG8=", type: "utf8" }],
+    [{ name: "bad\u0007.txt", data: "aGVsbG8=" }],
+    [{ name: "huge.txt", data: "A".repeat(24_001) }],
+    Array.from({ length: 6 }, (_, index) => ({ name: `f${index}.txt`, data: "aGVsbG8=" })),
+  ]
+  for (const bad of badCases) {
+    const refused = await refusalOfCall(() => run(paidRuntime(), "plan_research", { input: "Task", files: bad }, "work"))
+    assert.equal(refused?.code, "INPUT_INVALID", `files=${JSON.stringify(bad).slice(0, 60)} is refused`)
+  }
+
+  // Through the register, valid files succeed and invalid files are refused before the handler runs.
+  const harness = await registerHarness()
   try {
-    const planned = (await harness.call("plan_research", { ...ACTION_VALUES["tavily.research"], account: "work" })) as { planId: string }
-    const refused = await codeOfCall(() => harness.call("commit_search", { planId: planned.planId }))
-    assert.equal(refused, "PLAN_INVALID")
-    assert.equal(tools.calls.length, 0)
+    const viaRegister = (await harness.call("plan_research", { input: "Compare both notes", model: "mini", files, account: "work" })) as Preview & { planId: string }
+    assert.deepEqual(viaRegister.output["input"], { input: "Compare both notes", model: "mini", files })
+    const badViaRegister = await codeOfCall(() => harness.call("plan_research", { input: "Task", files: [], account: "work" }))
+    assert.equal(badViaRegister, "INPUT_INVALID")
   } finally {
     await harness.dispose()
   }
+
+  // The manifest action schema declares files and still refuses unknown fields.
+  const action = manifest.actions.find((entry) => entry.id === "tavily.research")
+  const schema = action?.input as { readonly properties?: Record<string, unknown>; readonly additionalProperties?: unknown } | undefined
+  assert.ok(schema?.properties?.["files"] !== undefined)
+  assert.equal(schema?.additionalProperties, false)
 })
 
-test("the register refuses a commit for an alias the plan was not made for", async () => {
-  const runtime = runtimeFor()
-  const tools = runtime.tool as unknown as { readonly calls: readonly { account: string }[] }
-  const harness = await registerHarness(runtime)
+test("a timed-out commit is attempted once and a replay with the same planId is refused without another provider call", async () => {
+  const transport = fakeTools({ fail: { tavily_search: Object.assign(new Error("request timed out"), { name: "TimeoutError" }) } })
+  const { host, installed, grantFor, registration } = await actFixture({ tool: transport })
   try {
-    const planned = (await harness.call("plan_extract", { ...ACTION_VALUES["tavily.extract"], account: "personal" })) as { planId: string }
-    const refused = await codeOfCall(() => harness.call("commit_extract", { planId: planned.planId, account: "work" }))
-    assert.equal(refused, "PLAN_INVALID", "a commit takes only its planId, so an account beside it is refused")
-    assert.equal(tools.calls.length, 0)
-    const committed = (await harness.call("commit_extract", { planId: planned.planId })) as Committed
-    assert.equal(committed.output.account, "personal")
-    assert.equal(tools.calls[0]?.account, "personal")
+    const preview = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.search"] })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const first = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+    assert.equal(first.ok, false)
+    if (!first.ok) assert.equal(first.failure.code, "UNAVAILABLE")
+    assert.equal(transport.calls.length, 1, "the timed-out call runs once and is not retried")
+    const replay = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+    assert.equal(replay.ok, false, "the consumed plan is not executable again after an uncertain outcome")
+    if (!replay.ok) assert.equal(replay.failure.code, "PLAN_USED")
+    assert.equal(transport.calls.length, 1, "the replay never calls the provider again")
   } finally {
-    await harness.dispose()
+    await registration.dispose()
   }
 })
 
-test("a read-only plugin turns every commit off and leaves every preview on", async () => {
-  const runtime = runtimeFor()
-  const harness = await registerHarness(runtime, { ...OPTIONS, access: "read-only" })
+test("a commit reconciles provider-reported usage against its previewed bound and accepts measured usage within it", async () => {
+  const accepted = [
+    { method: "plan_search", input: { query: "basic search", search_depth: "basic" }, tool: "tavily_search", answer: { results: [], usage: { credits: 1 } }, credits: 1 },
+    { method: "plan_search", input: { query: "advanced search", search_depth: "advanced" }, tool: "tavily_search", answer: { results: [], usage: { credits: 1 } }, credits: 1 },
+    { method: "plan_extract", input: { urls: ["https://example.com/page"] }, tool: "tavily_extract", answer: { results: [], usage: { credits: 0 } }, credits: 0 },
+    { method: "plan_map", input: { url: "https://example.com/", limit: 20 }, tool: "tavily_map", answer: { base_url: "https://example.com/", results: [], usage: { credits: 2 } }, credits: 2 },
+    { method: "plan_research", input: { input: "Synthetic research task", model: "mini" }, tool: "tavily_research", answer: { content: "Synthetic report.", sources: [], usage: { credits: 110 } }, credits: 110 },
+  ] as const
+  for (const entry of accepted) {
+    const runtime = paidRuntime({ tool: fakeTools({ answers: { [entry.tool]: entry.answer } }) })
+    const preview = (await run(runtime, entry.method, entry.input)) as Preview
+    const committed = (await run(runtime, entry.method.replace("plan_", "commit_") as "commit_search", { planId: "plan_usage" }, "work", { plan: { ...preview, planId: "plan_usage" } })) as Committed
+    assert.deepEqual(committed.output.usage, {
+      source: "provider-reported",
+      unit: "credits",
+      credits: entry.credits,
+      maxCredits: preview.output.credit_cost.maxCredits,
+      withinBound: true,
+      hostSettlement: "not-claimed",
+    })
+    assert.ok(entry.credits <= preview.output.credit_cost.maxCredits)
+  }
+})
+
+test("a commit reconciles provider-reported usage from a text-only JSON tool answer", async () => {
+  const tools = fakeTools()
+  const answer = { results: [], response_time: 0.2, usage: { credits: 1 } }
+  const runtime = paidRuntime({
+    tool: {
+      list: async () =>
+        (await tools.list()).map((tool) => ({
+          ...tool,
+          execute: async () => ({ content: [{ type: "text" as const, text: JSON.stringify(answer) }] }),
+        })),
+    } as unknown as ToolHost,
+  })
+  const preview = await plan("tavily.search", "work", runtime)
+  const committed = await commit("tavily.search", preview, "work", runtime)
+  assert.deepEqual(committed.output.result, answer)
+  assert.deepEqual(committed.output.usage, {
+    source: "provider-reported",
+    unit: "credits",
+    credits: 1,
+    maxCredits: 1,
+    withinBound: true,
+    hostSettlement: "not-claimed",
+  })
+})
+
+test("a commit returns results when usage is missing or malformed, and marks over-bound usage with withinBound false", async () => {
+  // Real tavily_search responses end with response_time, request_id and auth_mode and contain no usage field.
+  const searchAnswer = {
+    results: [{ title: "Example", url: "https://example.com/page", content: "Excerpt.", score: 0.9 }],
+    response_time: 0.4,
+    request_id: "req_123",
+    auth_mode: "oauth",
+  }
+  const searchRuntime = paidRuntime({ tool: fakeTools({ answers: { tavily_search: searchAnswer } }) })
+  const searchTools = searchRuntime.tool as unknown as { readonly calls: readonly unknown[] }
+  const searchPreview = await plan("tavily.search", "work", searchRuntime)
+  const searchCommitted = await commit("tavily.search", searchPreview, "work", searchRuntime)
+  assert.equal(searchTools.calls.length, 1)
+  assert.deepEqual(searchCommitted.output.result, searchAnswer)
+  assert.equal("usage" in searchCommitted.output, false)
+
+  // Research without usage also returns its report.
+  const researchAnswer = { content: "A cited report.", sources: [] }
+  const researchRuntime = paidRuntime({ tool: fakeTools({ answers: { tavily_research: researchAnswer } }) })
+  const researchPreview = await plan("tavily.research", "work", researchRuntime)
+  const researchCommitted = await commit("tavily.research", researchPreview, "work", researchRuntime)
+  assert.deepEqual(researchCommitted.output.result, researchAnswer)
+  assert.equal("usage" in researchCommitted.output, false)
+
+  // Malformed usage values omit usage rather than discarding the paid result.
+  const malformed: readonly (readonly [string, unknown])[] = [
+    ["null usage", { results: [], usage: null }],
+    ["missing credits", { results: [], usage: {} }],
+    ["text credits", { results: [], usage: { credits: "1" } }],
+    ["negative credits", { results: [], usage: { credits: -1 } }],
+    ["fractional credits", { results: [], usage: { credits: 1.5 } }],
+    ["unsafe credits", { results: [], usage: { credits: Number.MAX_SAFE_INTEGER + 1 } }],
+  ]
+  for (const [name, answer] of malformed) {
+    const runtime = paidRuntime({ tool: fakeTools({ answers: { tavily_search: answer } }) })
+    const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+    const preview = await plan("tavily.search", "work", runtime)
+    const committed = await commit("tavily.search", preview, "work", runtime)
+    assert.deepEqual(committed.output.result, answer, name)
+    assert.equal("usage" in committed.output, false, name)
+    assert.equal(tools.calls.length, 1, name)
+  }
+
+  // Over-bound usage returns the result and records withinBound: false.
+  const overAnswer = { results: [{ title: "Paid", url: "https://example.com" }], usage: { credits: 2 } }
+  const overRuntime = paidRuntime({ tool: fakeTools({ answers: { tavily_search: overAnswer } }) })
+  const overPreview = await plan("tavily.search", "work", overRuntime)
+  const overCommitted = await commit("tavily.search", overPreview, "work", overRuntime)
+  assert.deepEqual(overCommitted.output.result, overAnswer)
+  assert.deepEqual(overCommitted.output.usage, {
+    source: "provider-reported",
+    unit: "credits",
+    credits: 2,
+    maxCredits: 1,
+    withinBound: false,
+    hostSettlement: "not-claimed",
+  })
+
+  // A stored plan that changes an automatically required usage field is refused before dispatch.
+  const runtime = paidRuntime()
+  const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+  const preview = await plan("tavily.map", "work", runtime)
+  const tampered = { ...preview, output: { ...preview.output, input: { ...(preview.output["input"] as Record<string, unknown>), include_usage: false } } }
+  const refusal = await refusalOfCall(() => commit("tavily.map", tampered as Preview, "work", runtime))
+  assert.equal(refusal?.code, "PLAN_INVALID")
+  assert.equal(tools.calls.length, 0)
+})
+
+test("a post-dispatch commit with missing usage returns the result without usage and never retries", async () => {
+  const answer = { results: [{ title: "Found", url: "https://example.com" }], response_time: 0.4, request_id: "req_1", auth_mode: "oauth" }
+  const transport = fakeTools({ answers: { tavily_search: answer } })
+  const { host, installed, grantFor, registration } = await actFixture({ tool: transport })
   try {
-    const planned = (await harness.call("plan_map", { ...ACTION_VALUES["tavily.map"], account: "work" })) as { planId: string }
-    const refused = await codeOfCall(() => harness.call("commit_map", { planId: planned.planId }))
-    assert.equal(refused, "PERMISSION_DENIED")
+    const preview = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.search"] })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const first = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+    assert.equal(first.ok, true)
+    if (first.ok && first.phase === "commit") {
+      const output = first.result.output as Record<string, unknown>
+      assert.deepEqual(output["result"], answer)
+      assert.equal("usage" in output, false)
+    }
+    assert.equal(transport.calls.length, 1, "the provider call runs once and is not retried")
+    const replay = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+    assert.equal(transport.calls.length, 1, "the replay never calls the provider again")
+    assert.equal(replay.ok, true)
   } finally {
-    await harness.dispose()
+    await registration.dispose()
+  }
+})
+
+test("a read-only plugin leaves the fenced preview available and turns the commit off", async () => {
+  const { host, installed, grantFor, registration } = await actFixture({ access: "read-only" })
+  try {
+    const preview = await act(host, { installed, action: "tavily.map", grant: grantFor("tavily.map", "work"), consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.map"] })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const refused = await act(host, { installed, action: "tavily.map", grant: grantFor("tavily.map", "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+    assert.equal(refused.ok, false)
+    if (!refused.ok) assert.equal(refused.failure.code, "PERMISSION_DENIED")
+  } finally {
+    await registration.dispose()
   }
 })
 
@@ -746,14 +1247,19 @@ test("a read-only plugin turns every commit off and leaves every preview on", as
 type RpcHandler = (input: unknown, context: { readonly signal: AbortSignal; error(type: "failed", message: string, data: { readonly code: string; readonly next: string }): unknown }) => Promise<unknown>
 
 /** The smallest host `act` and `register` need: agents, sessions with rules, a permission check, tools and one RPC host. */
-function actHarness() {
+function actHarness(options: { readonly tool?: ToolHost; readonly access?: string } = {}) {
   const agents: { id: string; permissions: PermissionRule[] }[] = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
   const sessions = new Map<string, { agent: string; permissions: readonly PermissionRule[] }>()
   let nextSession = 0
   let handlers: Readonly<Record<string, RpcHandler>> | undefined
+  const combinedRules = (sessionID: string | undefined): readonly PermissionRule[] => {
+    const session = sessionID === undefined ? undefined : sessions.get(sessionID)
+    return [...(agents[0]?.permissions ?? []), ...(session?.permissions ?? [])]
+  }
+  const effectOf: EffectOf = (sessionID, action) => evaluate(combinedRules(sessionID), action, "*")
   const context = {
-    options: { ...OPTIONS, access: "all" },
-    app: { name: "OpenCode", version: "2.6.4" },
+    options: { ...OPTIONS, access: options.access ?? "all" },
+    app: { name: "OpenCode", version: "2.6.7" },
     agent: {
       async list() {
         return { data: agents }
@@ -773,8 +1279,8 @@ function actHarness() {
       },
     },
     tool: {
-      async transform(callback: (editor: { namespace(namespace: unknown): void; add(tool: unknown): void }) => void) {
-        callback({ namespace: () => undefined, add: () => undefined })
+      async transform(callback: (editor: { namespace(namespace: unknown): void; add(tool: unknown): void; list(): readonly never[]; update(): undefined }) => void) {
+        callback({ namespace: () => undefined, add: () => undefined, list: () => [], update: () => undefined })
         return { dispose: async () => undefined }
       },
       list: async () => [],
@@ -787,9 +1293,10 @@ function actHarness() {
       },
     },
     permission: {
-      async assert(input: { readonly action: string; readonly resources: readonly string[] }) {
+      async assert(input: { readonly sessionID: string; readonly action: string; readonly resources: readonly string[] }) {
+        const rules = combinedRules(input.sessionID)
         for (const resource of input.resources) {
-          if (evaluate(agents[0]?.permissions ?? [], input.action, resource) === "deny") {
+          if (evaluate(rules, input.action, resource) !== "allow") {
             throw new Error(`Permission.BlockedError: ${input.action} is denied for ${resource}`)
           }
         }
@@ -837,19 +1344,28 @@ function actHarness() {
       return rpc(method, { sessionID, input, ...(grant === undefined ? {} : { grant }), ...(consumer === undefined ? {} : { consumer }) })
     },
   }
-  return { context, host }
+  const runtime = paidRuntime(
+    {
+      options: context.options ?? {},
+      ...(options.tool === undefined ? {} : { tool: options.tool }),
+    },
+    { effectOf },
+  )
+  return { context, host, runtime, effectOf }
 }
 
-test("act previews and commits every one of the five actions under a real host-signed grant", async () => {
-  const runtime = runtimeFor()
-  const calls = runtime.tool as unknown as { readonly calls: readonly { account: string; tool: string; input: unknown }[] }
-  const { context, host } = actHarness()
+/** A process-wide grant serial so separate fixtures on the shared plugin-local journal never reuse a jti. */
+let grantSerial = 0
+
+/** One registered act host with a fresh test signing key and grant helper. */
+async function actFixture(options: { readonly tool?: ToolHost; readonly access?: string } = {}) {
+  const { context, host, runtime } = actHarness(options)
   const { publicKey, privateKey } = generateKeyPairSync("ed25519")
   const spent = new Set<string>()
-  let number = 0
   const now = 1_800_000_000
-  const installed = { package: packageName, version: "0.0.13", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const installed = { package: packageName, version: "0.0.0-beta", directory: process.cwd(), hash: manifestHash(manifest), manifest }
   const registration = await register(context, manifest, handlersFor(runtime), {
+    ...(runtime.mcpAllowance === undefined ? {} : { mcpGuard: runtime.mcpAllowance }),
     grant: {
       keys: { keys: { host_test: publicKey } },
       audience: packageName,
@@ -878,11 +1394,18 @@ test("act previews and commits every one of the five actions under a real host-s
       input: { planId },
       iat: now,
       exp: now + 60,
-      jti: `grant_${++number}`,
+      jti: `grant_${++grantSerial}`,
       cfm: true,
     })
   }
   const grantFor = (action: string, account: string) => ({ consumer: "consumer:test", action, account, manifestHash: installed.hash })
+  return { context, host, runtime, installed, sign, grantFor, registration }
+}
+
+test("act previews and commits every one of the five actions on stock OpenCode with a permission-enforcing fenced executor", async () => {
+  const fixture = await actFixture()
+  const { host, runtime, installed, grantFor, registration } = fixture
+  const calls = runtime.tool as unknown as { readonly calls: readonly { account: string; tool: string; input: unknown }[] }
   try {
     for (const action of ACTIONS) {
       const input = ACTION_VALUES[action.id as keyof typeof ACTION_VALUES]
@@ -898,7 +1421,7 @@ test("act previews and commits every one of the five actions under a real host-s
       assert.equal(calls.calls.length, before, `${action.id}'s preview spends nothing`)
       const planId = preview.preview.planId
 
-      const committed = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId, grantToken: sign(action.id, planId, "work") })
+      const committed = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId })
       assert.equal(committed.ok, true, committed.ok ? "" : `${action.id}: ${committed.failure.message}`)
       if (!committed.ok || committed.phase !== "commit") continue
       assert.equal(calls.calls.length, before + 1, `${action.id}'s commit runs its one tool`)
@@ -910,52 +1433,54 @@ test("act previews and commits every one of the five actions under a real host-s
       assert.equal(result["tool"], action.tool)
       assert.deepEqual(result["input"], (preview.preview.output as Record<string, unknown>)["input"])
       assert.notEqual(result["result"], undefined)
+      assert.equal((result["usage"] as Usage).source, "provider-reported")
+      assert.equal((result["usage"] as Usage).maxCredits, ((preview.preview.output as { readonly credit_cost: CreditCost }).credit_cost).maxCredits)
+      assert.equal((result["usage"] as Usage).hostSettlement, "not-claimed")
       assert.equal(result["trust"], "untrusted")
 
       // A plan is used once: a fresh grant for the same planId answers the recorded result, never a second call.
-      const replay = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId, grantToken: sign(action.id, planId, "work") })
+      const replay = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId })
       assert.equal(replay.ok, true, `${action.id}'s replay answers what its commit recorded`)
       if (replay.ok && replay.phase === "commit") assert.deepEqual(replay.result.output, committed.result.output)
       assert.equal(calls.calls.length, before + 1, `${action.id}'s replay never runs the tool again`)
 
-      // A plan belongs to the account its preview was made for, so another account's grant cannot commit it.
+      // A plan belongs to the account its preview was made for, so another account's fenced session cannot commit it.
       const second = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "preview", input })
       assert.equal(second.ok, true)
       if (!second.ok || second.phase !== "preview") continue
-      const crossed = await act(host, { installed, action: action.id, grant: grantFor(action.id, "personal"), consumer: "consumer:test", phase: "commit", planId: second.preview.planId, grantToken: sign(action.id, second.preview.planId, "personal") })
+      const crossed = await act(host, { installed, action: action.id, grant: grantFor(action.id, "personal"), consumer: "consumer:test", phase: "commit", planId: second.preview.planId })
       assert.equal(crossed.ok, false, `${action.id}'s plan is refused for another account`)
-      if (!crossed.ok) assert.equal(crossed.failure.code, "ACCOUNT_MISMATCH")
-      assert.equal(calls.calls.length, before + 1, `${action.id}'s crossed grant runs nothing`)
+      assert.equal(calls.calls.length, before + 1, `${action.id}'s crossed account runs nothing`)
     }
   } finally {
     await registration.dispose()
   }
 })
 
-test("act refuses a commit whose grant is absent, or signed for another action", async () => {
-  const runtime = runtimeFor()
+test("act commits without a grant by forced ask, and a grant signed for another action is refused", async () => {
+  const { host, runtime, installed, registration } = await actFixture()
   const calls = runtime.tool as unknown as { readonly calls: readonly unknown[] }
-  const { context, host } = actHarness()
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+  const { privateKey } = generateKeyPairSync("ed25519")
   const now = 1_800_000_000
-  const installed = { package: packageName, version: "0.0.13", directory: process.cwd(), hash: manifestHash(manifest), manifest }
-  const registration = await register(context, manifest, handlersFor(runtime), {
-    grant: { keys: { keys: { host_test: publicKey } }, audience: packageName, now: () => now, store: { async consume() { return true } } },
-  })
   try {
     const grant = { consumer: "consumer:test", action: "tavily.search", account: "work", manifestHash: installed.hash }
     const preview = await act(host, { installed, action: "tavily.search", grant, consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.search"] })
     assert.equal(preview.ok, true)
     if (!preview.ok || preview.phase !== "preview") return
     const unsigned = await act(host, { installed, action: "tavily.search", grant, consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
-    assert.equal(unsigned.ok, false, "a commit without a grant is refused")
+    assert.equal(unsigned.ok, true, "a commit without a grant asks the person in the commit session and runs when allowed")
+    assert.equal(calls.calls.length, 1, "the approved forced-ask commit runs once")
+
+    const second = await act(host, { installed, action: "tavily.search", grant, consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.search"] })
+    assert.equal(second.ok, true)
+    if (!second.ok || second.phase !== "preview") return
     const wrong = await act(host, {
       installed,
       action: "tavily.search",
       grant,
       consumer: "consumer:test",
       phase: "commit",
-      planId: preview.preview.planId,
+      planId: second.preview.planId,
       grantToken: signGrant({
         key: privateKey,
         kid: "host_test",
@@ -965,7 +1490,7 @@ test("act refuses a commit whose grant is absent, or signed for another action",
         account: "work",
         act: "tavily.research",
         manifest: installed.hash,
-        input: { planId: preview.preview.planId },
+        input: { planId: second.preview.planId },
         iat: now,
         exp: now + 60,
         jti: "grant_wrong_action",
@@ -973,7 +1498,26 @@ test("act refuses a commit whose grant is absent, or signed for another action",
       }),
     })
     assert.equal(wrong.ok, false, "a grant signed for another action is refused")
-    assert.equal(calls.calls.length, 0, "a refused commit never reaches Tavily")
+    assert.equal(calls.calls.length, 1, "a refused grant never reaches Tavily")
+  } finally {
+    await registration.dispose()
+  }
+})
+
+test("a host-signed grant commit keeps its strict USD bound and refuses the unhosted unknown-price plan", async () => {
+  const { host, runtime, installed, sign, grantFor, registration } = await actFixture()
+  const calls = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+  try {
+    const preview = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "preview", input: ACTION_VALUES["tavily.search"] })
+    assert.equal(preview.ok, true)
+    if (!preview.ok || preview.phase !== "preview") return
+    const refused = await act(host, { installed, action: "tavily.search", grant: grantFor("tavily.search", "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId, grantToken: sign("tavily.search", preview.preview.planId, "work") })
+    assert.equal(refused.ok, false)
+    if (!refused.ok) {
+      assert.equal(refused.failure.code, "UNAVAILABLE")
+      assert.match(refused.failure.message, /unknown-price cost|exact USD micros/i)
+    }
+    assert.equal(calls.calls.length, 0, "the hosted signed-grant path stays strictly USD-bounded and dispatches nothing")
   } finally {
     await registration.dispose()
   }

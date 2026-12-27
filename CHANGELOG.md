@@ -1,9 +1,36 @@
 # Changelog
 
-**Pending changes**
+## 0.0.0-beta (2026-12-27)
 
-- Pin `plugin-contract` `v0.0.0-beta`, commit `06404083bb6a9f201e05c95410afefcbee0ca570`. No method, schema or
-  behaviour changes.
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
+- **OpenCode 2.6.7 baseline:** the beta host target, `@opencode/plugin` and `@opencode/sdk` pins, documentation,
+  skills, tests and fixture target OpenCode `2.6.7`, with `tested` still empty pending stock binary proof.
+- **Metering reconciliation:** every `plan_*` preview cost is a structured object with a numeric `maxCredits` bound, an
+  unknown USD price per credit (`usdPerCredit: null`) and unverified credit-schedule provenance (no recorded URL or
+  date); credits are never converted to dollars. Extract, Map and Crawl always request `include_usage: true` and refuse
+  `include_usage: false`. When Tavily returns a whole-number `usage.credits`, the commit returns `usage` marked
+  `source: "provider-reported"` and `hostSettlement: "not-claimed"` (`withinBound: false` when over bound); when `usage`
+  is missing or unusable, the commit returns the result without `usage`. The plugin sets no local spending limit.
+- **v2 beta (`0.0.0-beta`):** the manifest uses `capabilities.version: 2`, and each of the five spend actions declares
+  `effects: ["spend"]` with `reversible: false`; each commit method declares `effect: "ask"` so a spend confirms even
+  at `access: "all"`.
+- **Direct raw tools and bounded actions:** the five action-backed raw MCP rows declare `effect: "ask"`, ask every time
+  on direct calls with required metadata and `"price unknown"` cost, and are refused under `read-only`. No `mcp:*`
+  wildcard row is declared. Each `commit_*` runs on plain OpenCode after the person's confirmation, asks once in total,
+  recomputes the reviewed input, cost, parties and summary from the stored plan, and runs its own fresh inner call once
+  through `createMcpActionAllowance`. Definite refusals keep their own codes, and only an unknown outcome is
+  `UNAVAILABLE`.
+- **HTTP pages and research files:** `plan_extract`, `plan_map` and `plan_crawl` accept both `http://` and `https://`
+  addresses. `plan_research` accepts optional base64 `files` (up to 5 files within the 32,000-byte plan budget), listing
+  their names and decoded byte sizes first in the preview.
+- **Uncertain calls:** timeouts, cancellation and unconfirmed failures are reported as uncertain, never retried
+  automatically, and the consumed plan cannot be replayed (`PLAN_USED`).
+- **Connection display:** `presentation.v1.json` explains the two OAuth scope names OpenCode sees advertised, `openid`
+  and `offline_access`; `probe` still claims no scopes and reports OpenCode's connection as unverified.
+- **Tests:** synthetic metered calls, optional and over-bound `usage.credits`, HTTP addresses, research `files`, raw
+  tool ask and `read-only` deny behavior, single-ask commits, exact post-preview review matching, no retry on uncertain
+  outcomes, truthful account scopes, and skill examples against the manifest.
+- **Contract pin:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta, commit `06404083bb6a9f201e05c95410afefcbee0ca570`.
 
 ## 0.0.13 (2026-12-21)
 
@@ -24,7 +51,7 @@
 - `src/provider/tools.ts` runs one Tavily tool through the host, `src/handlers/actions.ts` holds the five pairs, and
   `test/actions.test.ts` proves the previews, the commits, the single-use planId, the cross-account refusal, the
   500-character `changes` bound and the grant-fenced `act` path. The fixture records every preview and commit, and one
-  valid grant with #40's four refusals.
+  valid grant with the contract's four refusals.
 
 ## 0.0.12 (2026-12-20)
 

@@ -17,8 +17,8 @@ test("status names the plugin, the host and both accounts, and costs nothing", a
   assert.deepEqual(Object.keys(answer).sort(), [...STATUS_KEYS].sort())
   assert.equal(answer.cost, undefined)
   assert.equal(answer.name, "tavily")
-  assert.equal(answer.version, "0.0.13")
-  assert.deepEqual(answer.host, { version: "2.6.4", range: ">=2.5.1 <2.7.0", tested: ["2.6.4"] })
+  assert.equal(answer.version, "0.0.0-beta")
+  assert.deepEqual(answer.host, { version: "2.6.7", range: "2.6.7", tested: [], note: "OpenCode 2.6.7 is the supported target for tavily, and has not been recorded as tested yet." })
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
   assert.deepEqual(answer.unguardedAgents, [])
@@ -219,4 +219,16 @@ test("accounts_list returns every configured alias with active state without mut
 test("accounts_list rejects extra input fields", async () => {
   const refusal = await refusalOfCall(() => run(runtimeFor(), "accounts_list", { extra: "work" }))
   assert.equal(refusal?.code, "INPUT_INVALID")
+})
+
+test("status, accounts_list and probe are genuinely uncharged reads with no cost field or provider call", async () => {
+  const runtime = runtimeFor()
+  const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+  const status = (await run(runtime, "status", {})) as Record<string, unknown>
+  const accounts = (await run(runtime, "accounts_list", {})) as Record<string, unknown>
+  const probe = (await run(runtime, "probe", {}, "work")) as Record<string, unknown>
+  assert.equal(Object.hasOwn(status, "cost"), false)
+  assert.equal(Object.hasOwn(accounts, "cost"), false)
+  assert.equal(Object.hasOwn(probe, "cost"), false)
+  assert.equal(tools.calls.length, 0, "the free reads never call a paid Tavily tool")
 })

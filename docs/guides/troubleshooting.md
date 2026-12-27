@@ -22,12 +22,16 @@ A reason is redacted and cut to 160 characters. It never carries a token, a URL 
 Quote it whole; it is the one fix. A registration problem means the MCP server could not be added. An unreadable server
 list means OpenCode could not answer, so nothing is known.
 
-## The Tavily tools are absent
+## The Tavily tools are absent or refused
 
-Check that OpenCode is 2.6.4, or another release in the accepted range, that the plugin is installed, and that the
-alias's server is signed in.
-The tools are `tavily_tavily_search` for `default` and `tavily-<alias>_tavily_search` for another alias, or
-`tools.tavily.tavily_search` in Code Mode (`tools["tavily-work"].tavily_search` for `work`).
+Check that OpenCode is 2.6.7, that the plugin is installed, and that the alias's server is signed in. `status` and
+`probe` work as reads. Raw pass-through Tavily tools (`tavily_tavily_search` and the other provider tool names)
+ask every time even at `access: "all"`; a Tavily tool outside the five reviewed rows matches no rule
+and asks by default until a release reviews it.
+
+The five paid `plan_*`/`commit_*` pairs work on plain OpenCode after the person's fresh confirmation
+(`metadata: { required: true, input }`, no saved answer). Direct calls to the five action-backed raw tools ask every
+time (and are refused under `read-only`); a planned commit shows more before the person decides and asks once in total.
 
 ## A call is refused
 
@@ -35,24 +39,37 @@ The tools are `tavily_tavily_search` for `default` and `tavily-<alias>_tavily_se
 |---|---|
 | `ACCOUNT_REQUIRED` | a `plan_*` method was called with two aliases and no account: pass `account` |
 | `ACCOUNT_UNKNOWN` | a `plan_*` method, or `probe`, named an alias the plugin does not serve: use one the options declare |
-| `PERMISSION_DENIED` | the access level, a rule or a declined ask refuses the call: under `read-only` every Tavily tool and every commit is off |
-| `INPUT_INVALID` | the tool's own schema was not met: Tavily's parameters are the contract |
-| `PLAN_INVALID` | the `planId` is unknown, expired, belongs to another action or alias, or its stored parameters changed: plan the call again |
-| `PLAN_USED` | the `planId` was already committed: plan the call again for a fresh one |
+| `PERMISSION_DENIED` | the access level, a rule or a declined ask refuses the call: under `read-only` every commit and raw write is off |
+| `INPUT_INVALID` | the tool's own schema was not met: Tavily's parameters are the contract; `include_usage: false` is refused because paid Extract, Map and Crawl request the credit usage report, and oversized research `files` exceed the 32,000-byte plan budget |
+| `PLAN_INVALID` | the `planId` is unknown, expired, belongs to another action or alias, or its reviewed input, cost, parties or summary changed: plan the call again |
+| `PLAN_USED` | the `planId` is in flight, already committed, or failed after starting: never retry it automatically; after an uncertain failure check usage and status before a new plan |
 | `GRANT_INVALID` | a host-signed commit grant is missing, expired, for another action or account, or already spent: preview again and use the fresh `planId` |
-| `UNAVAILABLE` | the host could not answer: read `status` |
-| `HOST_UNTESTED` | OpenCode is outside `>=2.5.1 <2.7.0`: use a tested release, or set `allowUntestedHost` as a last resort |
+| `UNAVAILABLE` | the host could not answer, lacks a required API (named in the message), or a call ended without confirming whether it ran: do not retry automatically; read `status` and check Tavily usage first |
+| `HOST_UNTESTED` | legacy code; an untested OpenCode version now starts and `status` reports it as untested, and only a missing host API refuses |
 | `OPTIONS_INVALID` | an option is outside its schema: setup stopped before anything registered |
 
-A Tavily tool has no `account` field; its alias is the server in its name. `ACCOUNT_REQUIRED` and `ACCOUNT_UNKNOWN` come
-from `probe` and the five `plan_*` methods, which take an account; a `commit_*` method takes only `{ planId }`, and a
-commit that carries an `account` field is refused, because the plan already names the account.
+Direct raw pass-through Tavily tools ask every time and take no `account` field. `ACCOUNT_REQUIRED` and
+`ACCOUNT_UNKNOWN` come from `probe` and the five `plan_*` methods, which take an account; a `commit_*` method takes
+only `{ planId }`, and a commit that carries an `account` field is refused, because the plan already names the account.
 
 ## A call costs more than expected
 
-Read [Security](../security.md#spending) for the per-tool prices. A search is 1 credit at `basic` and 2 at `advanced`;
-a crawl pays for the map that found its pages and for every page it reads. Set `limit` on a map or a crawl, and prefer
-OpenCode's free `webfetch` for a URL you already have. The plugin sets no spending limit; Tavily's plan does.
+Read [Security](../security.md#spending) for the unverified per-tool credit schedule. A search is 1 credit at `basic`
+and 2 at `advanced`; a crawl pays for the map that found its pages and for every page it reads. The preview's
+structured `cost.maxCredits` is the numeric bound to check. No USD price per credit is recorded here, and the credit
+schedule has no recorded Tavily pricing URL or date, so confirm it against Tavily's current pricing before live use.
+Set `limit` on a map or a crawl, and prefer OpenCode's free `webfetch` for a URL you already have. The plugin sets no
+local spending limit and cannot read the balance.
+
+## Usage could not be reconciled
+
+Every paid commit reads Tavily's provider-reported `usage.credits` and compares it with the previewed `maxCredits`
+bound. Extract, Map and Crawl always request `include_usage: true`; an explicit `include_usage: false` is
+`INPUT_INVALID`. Above-bound usage is returned with `withinBound: false`; when usage is missing or unusable, the result
+is returned without `usage`, although credits may have been spent. The consumed plan is not executable again, and the plugin
+never retries automatically. Check Tavily usage for that account and read `status` before planning a new call. The
+reported `usage` in a successful commit is provider-reported reconciliation with `hostSettlement: "not-claimed"`, not
+host-authoritative billing settlement.
 
 ## The documentation site does not build
 

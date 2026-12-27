@@ -29,40 +29,40 @@ function body(text: string): string {
   return text.replace(/```[\s\S]*?```/g, "").replace(/<!--[\s\S]*?-->/g, "")
 }
 
+/** The release tag for this package version: `v<version>`. */
+function releaseTag(version: string): string {
+  return `v${version}`
+}
+
 test("every install tag a page names is the package's version", () => {
   const wrong: string[] = []
+  const expected = releaseTag(pkg.version)
   for (const page of pages()) {
-    for (const match of read(page).matchAll(/tavily-plugin#v(\d+\.\d+\.\d+)/g)) {
+    for (const match of read(page).matchAll(/tavily-plugin#([A-Za-z0-9._-]+)(?!<)/g)) {
       const tag = match[1] ?? ""
-      if (tag !== pkg.version) wrong.push(`${page} installs #v${tag}, and package.json is ${pkg.version}`)
+      if (tag !== expected) wrong.push(`${page} installs #${tag}, and package.json is ${pkg.version} (${expected})`)
     }
   }
   assert.deepEqual(wrong, [], "an install tag that is not the package's version sends a reader to the wrong release")
 })
 
-test("every page names the tested OpenCode release the manifest declares", () => {
-  const tested = manifest.plugin.host.tested
-  assert.equal(tested.length, 1, "the manifest tests one OpenCode release")
-  const [release] = tested
+test("the manifest supports exactly OpenCode 2.6.7 and claims no tested release yet", () => {
+  assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
   const named: string[] = []
   for (const page of pages()) {
-    for (const match of read(page).matchAll(/tested on `?(\d+\.\d+\.\d+)`?/g)) named.push(`${page}: ${match[1]}`)
+    for (const match of read(page).matchAll(/OpenCode `?(\d+\.\d+\.\d+)`?/g)) named.push(`${page}: ${match[1]}`)
     for (const match of read(page).matchAll(/`(\d+\.\d+\.\d+)` host/g)) named.push(`${page}: ${match[1]}`)
+    assert.doesNotMatch(read(page), /tested on `?\d+\.\d+\.\d+/, `${page} claims a tested release before binary proof`)
+    assert.doesNotMatch(read(page), /\b(?:2\.6\.4|2\.5\.1)\b/, `${page} names an older host release`)
   }
-  assert.ok(named.length > 0, "no page names the tested OpenCode release")
-  for (const entry of named) assert.ok(entry.endsWith(`: ${release}`), `${entry} is not the tested release ${release}`)
+  assert.ok(named.length > 0, "no page names the supported OpenCode release")
+  for (const entry of named) assert.ok(entry.endsWith(": 2.6.7"), `${entry} is not the supported release 2.6.7`)
 })
 
-test("every host range a page quotes is the manifest's range", () => {
-  const range = manifest.plugin.host.opencode
-  const wrong: string[] = []
+test("no page quotes the old range or an allowUntestedHost override as a live way past the beta host gate", () => {
   for (const page of pages()) {
-    for (const match of read(page).matchAll(/[<>]=?\d+\.\d+\.\d+ <\d+\.\d+\.\d+/g)) {
-      const quoted = match[0]
-      if (quoted !== range) wrong.push(`${page} quotes ${quoted}`)
-    }
+    assert.doesNotMatch(read(page), />=?2\.\d+\.\d+ <2\.\d+\.\d+/, `${page} quotes an old host range`)
   }
-  assert.deepEqual(wrong, [], `every host range a page quotes is the manifest's ${range}`)
 })
 
 test("every test file is named in the testing page and in AGENTS.md", () => {

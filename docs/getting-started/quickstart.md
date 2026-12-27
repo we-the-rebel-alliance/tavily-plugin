@@ -6,54 +6,49 @@ This page starts once the plugin is installed and the `default` alias is signed 
 ## 1. Ask for status
 
 Ask the agent to call `tools.tavily.status`. It names the version, the OpenCode host, every alias with its state and one
-next step. It spends nothing.
+next step. It spends nothing. `tools.tavily.probe` names OpenCode's MCP connection for an alias, without spending or
+claiming a verified Tavily grant.
 
-## 2. Search
+## 2. Which paid route is supported
 
-Ask the agent to search, or call Tavily's tool yourself:
+Direct calls to the five action-backed raw Tavily tools (`tavily_tavily_search` and the other provider tool names) ask
+every time with required metadata and `"price unknown"` cost, and are refused under `read-only`. The five bounded
+`plan_*`/`commit_*` actions show more before the person decides, ask once in total, and run on plain OpenCode after
+confirmation. `status`, `accounts_list`, `probe` and OpenCode's free `webfetch` spend nothing.
 
-```js
-await tools.tavily.tavily_search({ query: "OpenCode plugin API 2.4", max_results: 5 })
-```
+## 3. Search, read, map, crawl and research
 
-`tools.tavily.tavily_search` is the Code Mode call. The direct tool is `tavily_tavily_search`. Tavily's own parameters
-are the contract: the plugin does not wrap the tool and copies no schema. Set `search_depth: "basic"` unless a basic
-search missed, because advanced search costs twice as much.
+The five bounded actions are `tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research`.
+Each has a read `plan_*` preview and a write `commit_*` method:
 
-## 3. Read a page
+| Capability | Preview | Commit |
+| --- | --- | --- |
+| Search the web | `plan_search` | `commit_search` |
+| Read pages | `plan_extract` | `commit_extract` |
+| Map a site | `plan_map` | `commit_map` |
+| Crawl a site | `plan_crawl` | `commit_crawl` |
+| Run cited research | `plan_research` | `commit_research` |
 
-`tavily_extract` reads one URL or several, including script-heavy pages and PDFs. Add `query` to keep only the passages
-that match it.
+Set `search_depth: "basic"` unless a basic search missed, because advanced search costs twice as much. Every preview's
+structured `cost` carries a numeric `maxCredits` bound, marks the USD price unknown and marks the credit schedule
+unverified; credits are never converted to dollars. Prefer OpenCode's free `webfetch` for a URL you already have, and
+use the bounded extract action when it fails, for several URLs, or to narrow a long page with `query`. For a site,
+`plan_map` lists addresses without reading pages, while `plan_crawl` reads them; set `limit`. Paid Extract, Map and
+Crawl always request Tavily's usage report, and every commit reconciles the provider-reported `usage.credits` against
+`maxCredits` as provider-reported evidence, not host-authoritative settlement. For research, propose the scope and cost
+first and follow the
+[tavily-research skill](https://github.com/we-the-rebel-alliance/tavily-plugin/blob/master/skills/tavily-research/SKILL.md).
+Research plans take task text, `model` and up to 5 small base64 `files`, whose names and sizes the question shows; other
+fields are refused with `INPUT_INVALID`.
 
-```js
-await tools.tavily.tavily_extract({ urls: ["https://opencode.ai/docs/plugins/"] })
-```
+## 4. Where the account goes
 
-For a URL you already have, OpenCode's own `webfetch` is free: try it first, and use `tavily_extract` when it fails,
-when there are several URLs, or when a long page needs narrowing with `query`.
+`probe` and every `plan_*` method take `account`; with one alias it may be omitted, with several an omitted account is
+`ACCOUNT_REQUIRED`, and an unknown alias is `ACCOUNT_UNKNOWN`. A `commit_*` method takes only the `planId` its preview
+answered and resolves its account from the stored plan. `status` takes no account. Raw pass-through tool names carry
+the alias and ask every time on direct calls (and are refused under `read-only`).
 
-## 4. Map or crawl a site
-
-`tavily_map` lists a site's URLs without reading them. `tavily_crawl` reads the pages, so set `limit`: by default it
-reads up to 50.
-
-```js
-await tools.tavily.tavily_map({ url: "https://opencode.ai", limit: 20, select_paths: ["/docs/.*"] })
-```
-
-## 5. Run research
-
-`tavily_research` writes a cited report from many sources. It takes minutes, shows no progress until it ends, and costs
-4 to 250 credits. Propose the scope and the cost to the person first, and start only after they agree; the
-[tavily-research skill](https://github.com/we-the-rebel-alliance/tavily-plugin/blob/master/skills/tavily-research/SKILL.md)
-has the whole recipe. One fact is one basic search, not a research task.
-
-## Where the account goes
-
-The alias is in the tool name: `tavily_tavily_search` for `default`, `tavily-work_tavily_search` for `work`, or
-`tools["tavily-work"].tavily_search` in Code Mode. A Tavily tool has no `account` field. Only `probe` takes one.
-
-## Several accounts
+## 5. Several accounts
 
 Add a profile for each alias in the plugin's entry in `opencode.json`; a profile is empty, because the alias is the whole
 setting:
@@ -62,7 +57,7 @@ setting:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.13",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta",
       "options": {
         "accounts": { "work": {}, "personal": {} }
       }

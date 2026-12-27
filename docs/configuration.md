@@ -6,9 +6,9 @@ Every option is set in the plugin's entry in `opencode.json`. The table below is
 <!-- generated:configuration -->
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: all runs every method not marked effect ask, ask-changes asks before a non-read, read-only turns every non-read off. |
+| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: all runs every method not marked effect ask or deny, ask-changes asks before a non-read, read-only turns every non-read off; a method's effect deny always refuses. |
 | `accounts` | object | none | One empty profile per account alias. The alias is the whole setting; no secret goes in a profile. |
-| `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
+| `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on any OpenCode version; status reports versions other than 2.6.7 as untested. |
 | `websearch` | boolean | `true` | Select OpenCode's built-in Tavily provider for the websearch tool when nothing earlier chose one. |
 | `executionTimeoutMs` | integer | `900000` | How long one Tavily tool call may run, in milliseconds: 1 minute to 1 hour. Research needs the most time. |
 <!-- /generated:configuration -->
@@ -24,7 +24,7 @@ OpenCode's MCP sign-in.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.13",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta",
       "options": {
         "access": "ask-changes",
         "accounts": {
@@ -41,8 +41,11 @@ OpenCode's MCP sign-in.
 ```
 
 - **`access`** is the ceiling: `all` runs every method not marked `effect: "ask"`, `ask-changes` asks before a non-read,
-  `read-only` turns every non-read off. The five Tavily tools are non-reads because each call spends credits, and they
-  carry `effect: "ask"`, so they ask even at `all`. A rule the person or an app adds later still wins for one tool.
+  `read-only` turns every non-read off. Raw pass-through Tavily tools are `write` with `effect: "ask"`, so a direct call
+  asks every time with required metadata and `"price unknown"` cost (and is refused under `read-only`). The five action
+  commits are `write` with `effect: "ask"`, so a confirmed commit asks once in total even at `all`; their `plan_*`
+  previews are reads. No `mcp:*` wildcard row is declared; a tool outside the five reviewed rows matches no rule and
+  asks by default. A rule the person or an app adds later still wins for one tool.
   `status` does not repeat the level; `status.unguardedAgents` and `nextStep` report an agent whose generated rules are
   missing.
 - **`accounts`** is one profile per alias. The profile is empty: the alias is the whole setting, and no secret goes in
@@ -53,7 +56,7 @@ OpenCode's MCP sign-in.
 - **`executionTimeoutMs`** (default `900000`, 1 minute to 1 hour) is the MCP server's `timeout.execution`: how long one
   Tavily tool call may run. Research needs the most time; OpenCode's own default is 12 hours, which does not stop a call
   that hangs.
-- **`allowUntestedHost`** (default `false`) starts the plugin outside `>=2.5.1 <2.7.0`. Leave it off: an untested host
-  is refused with `HOST_UNTESTED` and a next step.
+- **`allowUntestedHost`** (default `false`) is accepted and has no effect. The plugin is made for OpenCode `2.6.7`;
+  another version still starts, and `status` reports it as untested. Only a missing host API refuses, naming it.
 
 A value outside the schema is `OPTIONS_INVALID` and setup stops before anything is registered.
