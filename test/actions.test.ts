@@ -1363,7 +1363,7 @@ async function actFixture(options: { readonly tool?: ToolHost; readonly access?:
   const { publicKey, privateKey } = generateKeyPairSync("ed25519")
   const spent = new Set<string>()
   const now = 1_800_000_000
-  const installed = { package: packageName, version: "0.0.0-beta.2", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const installed = { package: packageName, version: "0.0.0-beta.3", directory: process.cwd(), hash: manifestHash(manifest), manifest }
   const registration = await register(context, manifest, handlersFor(runtime), {
     ...(runtime.mcpAllowance === undefined ? {} : { mcpGuard: runtime.mcpAllowance }),
     grant: {
@@ -1531,4 +1531,83 @@ test("the manifest's aliases resolve for every action, so a commit's account is 
     plan.value.accounts.map((account) => account.alias),
     ["work", "personal"],
   )
+})
+
+test("an unknown vendor tool asks the person freshly every time even under allow-all rules", async () => {
+  for (const access of ["all", "ask-changes"] as const) {
+    const harness = await registerHarness(paidRuntime(), { ...OPTIONS, access })
+    try {
+      for (const callId of ["example-call-1", "example-call-2"]) {
+        const event: GuardEvent = {
+          sessionID: "example-session",
+          agent: "build",
+          action: "tavily-work_example_unknown_tool",
+          resources: ["*"],
+          metadata: {},
+          effect: "allow",
+          source: { type: "tool", messageID: "example-msg", id: callId },
+        }
+        await harness.evaluate(event)
+        assert.equal(event.effect, "ask", `${access} ${callId} asks`)
+        assert.equal(event.metadata?.["required"], true, `${access} ${callId} requires a fresh answer`)
+      }
+    } finally {
+      await harness.dispose()
+    }
+  }
+})
+
+test("a call above a declared input limit is refused and sends nothing to the provider", async () => {
+  const runtime = paidRuntime()
+  const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+  const harness = await registerHarness(runtime)
+  try {
+    const tooHigh: readonly (readonly [string, Readonly<Record<string, unknown>>])[] = [
+      ["plan_search", { account: "work", query: "example-query", max_results: 21 }],
+      ["plan_map", { account: "work", url: "https://example.com/", limit: 501 }],
+      ["plan_crawl", { account: "work", url: "https://example.com/", limit: 501 }],
+      ["plan_extract", { account: "work", urls: Array.from({ length: 21 }, (_, index) => `https://example.com/page-${index}`) }],
+    ]
+    for (const [method, input] of tooHigh) {
+      await assert.rejects(() => harness.call(method, input), /^Error: INPUT_INVALID:/, `${method} refuses over-limit input`)
+    }
+    assert.equal(tools.calls.length, 0)
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test("search and research answers return the exact sources supplied by the service", async () => {
+  const searchResults = [
+    { title: "Example Alpha", url: "https://example.com/alpha", content: "Example excerpt alpha.", score: 0.9 },
+    { title: "Example Beta", url: "https://example.com/beta", content: "Example excerpt beta.", score: 0.7 },
+  ]
+  const researchSources = [
+    { title: "Example One", url: "https://example.com/one" },
+    { title: "Example Two", url: "https://example.com/two" },
+  ]
+  const runtime = paidRuntime({
+    tool: fakeTools({
+      answers: {
+        tavily_search: { results: searchResults, response_time: 0.2, usage: { credits: 1 } },
+        tavily_research: { content: "Example synthesis.", sources: researchSources, usage: { credits: 4 } },
+      },
+    }),
+  })
+  const harness = await registerHarness(runtime)
+  try {
+    const searchPlan = (await harness.call("plan_search", { account: "work", query: "example-query" })) as { readonly planId: string }
+    const searchCommit = (await harness.call("commit_search", { planId: searchPlan.planId })) as {
+      readonly output: { readonly result: { readonly results: typeof searchResults } }
+    }
+    assert.deepEqual(searchCommit.output.result.results, searchResults)
+
+    const researchPlan = (await harness.call("plan_research", { account: "work", input: "example-question", model: "mini" })) as { readonly planId: string }
+    const researchCommit = (await harness.call("commit_research", { planId: researchPlan.planId })) as {
+      readonly output: { readonly result: { readonly sources: typeof researchSources } }
+    }
+    assert.deepEqual(researchCommit.output.result.sources, researchSources)
+  } finally {
+    await harness.dispose()
+  }
 })

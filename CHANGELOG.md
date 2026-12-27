@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.3 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.
+- **Tests:** adds coverage confirming unknown vendor tools ask freshly on every call, over-limit inputs are refused without reaching the provider, and returned search/research sources match the service response.
+- **Release workflow:** updates the pinned `reusable-plugin-release.yml` commit.
+
 ## 0.0.0-beta.2 (2026-12-27)
 
 - Sign-in instructions name `/mcps` and `opencode mcp auth`, and clarify that `/connect`'s **Tavily** API key entry is

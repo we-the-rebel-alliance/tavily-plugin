@@ -24,7 +24,7 @@ Open `/mcps`, choose `tavily` and sign in, or run `opencode mcp auth tavily`.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.2",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.3",
       "options": {
         "access": "ask-changes",
         "accounts": {

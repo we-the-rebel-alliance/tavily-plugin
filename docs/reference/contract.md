@@ -23,17 +23,17 @@ asks every repository to state the same five lines; this page is the full versio
 
 - **Publishes:** a GitHub Release for each version tag, holding:
 
-  - the packed plugin tarball, whose manifest `capabilities.version` is 2 and which is built on `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.2;
-  - `conformance.json`, the `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.2 conformance report;
+  - the packed plugin tarball, whose manifest `capabilities.version` is 2 and which is built on `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.3;
+  - `conformance.json`, the `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.3 conformance report;
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins its tag, for example
-  `github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.2`. The docs site is published separately to GitHub Pages from
+  `github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.3`. The docs site is published separately to GitHub Pages from
   `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
 
-  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd` (pinned in `package-lock.json`). It is a development
+  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986` (pinned in `package-lock.json`). It is a development
     dependency; the contract modules the plugin uses are bundled into `dist/index.js`.
   - OpenCode's `@opencode/plugin` 2.6.7 host API, pinned exactly in `devDependencies`; the plugin is made
     for OpenCode 2.6.7, and `status` reports any other version as untested.
