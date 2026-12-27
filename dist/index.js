@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/tavily-plugin 0.0.0-beta.1. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/tavily-plugin 0.0.0-beta.2. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -28447,7 +28447,7 @@ function stateRefusal(name, entry) {
   const signal = signalFor(entry);
   if (signal.state === "needs_sign_in") {
     throw new RegisterError(
-      refusal("NEEDS_SIGN_IN", `the ${name} server needs a Tavily sign-in`, "Sign in to that account through OpenCode's MCP sign-in, then plan a new call.")
+      refusal("NEEDS_SIGN_IN", `${name} needs a sign-in.`, `Open /mcps, choose ${name} and sign in, or run: opencode mcp auth ${name}`)
     );
   }
   const reason = signal.state === "error" ? `: ${signal.reason}` : "";
@@ -28494,7 +28494,9 @@ async function callTavilyTool(host2, mcp, plugin2, alias, tool, input, call, mcp
       );
     }
     if (/\b(?:401|403)\b|authori[sz]|forbidden|sign.?in/i.test(line)) {
-      throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan a new call."));
+      throw new RegisterError(
+        refusal("NEEDS_SIGN_IN", `${name} needs a sign-in: ${line}`, `Open /mcps, choose ${name} and sign in, or run: opencode mcp auth ${name}`)
+      );
     }
     if (/rate.?limit|too many requests|\b429\b/i.test(line)) {
       throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait before planning a new call; no automatic retry is made."));
@@ -29199,14 +29201,16 @@ function reportedCredits(result) {
   if (typeof credits !== "number" || !Number.isSafeInteger(credits) || credits < 0) return void 0;
   return credits;
 }
-function refuseFailure(tool, output, text3) {
+function refuseFailure(server, tool, output, text3) {
   const body = isRecord6(output) ? output : parseJson2(text3);
   const message2 = failureMessage(body, output, text3);
   if (message2 === void 0) return;
   const status = isRecord6(body) && typeof body["status"] === "number" ? body["status"] : void 0;
   const line = redactReason(clip(message2, 120));
   if (status === 401 || status === 403) {
-    throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan a new call."));
+    throw new RegisterError(
+      refusal("NEEDS_SIGN_IN", `${server} needs a sign-in: ${line}`, `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}`)
+    );
   }
   if (status === 429) throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait before planning a new call; no automatic retry is made."));
   if (status === 432 || status === 433) {
@@ -29249,7 +29253,7 @@ function commitHandler(parts, action2) {
       const planId = typeof input["planId"] === "string" ? input["planId"] : "";
       if (planId === "") throw planInvalid("the commit carries no planId", "Pass the planId the preview answered, then commit it.");
       const answer = await callTavilyTool(parts.tool, parts.mcp, parts.plugin, call.account, action2.tool, plan.input, call, parts.mcpAllowance);
-      refuseFailure(action2.tool, answer.output, answer.text);
+      refuseFailure(serverName(parts.plugin, call.account), action2.tool, answer.output, answer.text);
       const result = answer.output === void 0 ? parseJson2(answer.text) ?? answer.text : answer.output;
       const credits = reportedCredits(result);
       const usage = credits === void 0 ? void 0 : {
@@ -29375,8 +29379,11 @@ function statusHandler(runtime) {
         problems.push(`OpenCode's MCP server list could not be read: ${reason}`);
       }
       const accounts = accountStatuses(profiles, accountSignals);
-      runtime.accountEvents.record(accounts, { traceparent: call.traceparent, tracestate: call.tracestate });
-      return statusAnswer({
+      runtime.accountEvents.record(
+        accounts.filter((account) => account.reason !== "the server is still connecting"),
+        { traceparent: call.traceparent, tracestate: call.tracestate }
+      );
+      const answer = statusAnswer({
         manifest: runtime.manifest,
         version: runtime.version,
         hostVersion: runtime.hostVersion,
@@ -29384,6 +29391,16 @@ function statusHandler(runtime) {
         problems,
         unguardedAgents: await call.unguardedAgents()
       });
+      if (problems.length > 0) return answer;
+      const signInAlias = accounts.find((account) => account.state === "needs_sign_in");
+      if (signInAlias !== void 0) {
+        const server = serverName(runtime.manifest.plugin.name, signInAlias.alias);
+        return { ...answer, nextStep: `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}` };
+      }
+      if (accounts.some((account) => account.state === "error" && account.reason === "the server is still connecting")) {
+        return { ...answer, state: "error", nextStep: "Ask again in a few seconds." };
+      }
+      return answer;
     }
   };
 }

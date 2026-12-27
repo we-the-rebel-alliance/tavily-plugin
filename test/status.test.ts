@@ -1,7 +1,13 @@
 import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { createAccountTelemetry } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { ACCOUNTS_SCHEMA } from "../src/handlers/accounts.ts"
+import { manifest, version } from "../src/manifest.ts"
 import type { AccountListEntry, ServerEntry } from "../src/provider/client.ts"
 import { handlersFor } from "../src/handlers/index.ts"
 import { refusalOfCall, run, runtimeFor } from "./support/runtime.ts"
@@ -17,7 +23,7 @@ test("status names the plugin, the host and both accounts, and costs nothing", a
   assert.deepEqual(Object.keys(answer).sort(), [...STATUS_KEYS].sort())
   assert.equal(answer.cost, undefined)
   assert.equal(answer.name, "tavily")
-  assert.equal(answer.version, "0.0.0-beta.1")
+  assert.equal(answer.version, "0.0.0-beta.2")
   assert.deepEqual(answer.host, { version: "2.6.7", range: "2.6.7", tested: [], note: "OpenCode 2.6.7 is the supported target for tavily, and has not been recorded as tested yet." })
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
@@ -38,7 +44,7 @@ test("an alias that needs sign-in is the plugin's next step", async () => {
     {},
   )) as Record<string, unknown>
   assert.equal(answer.state, "needs_sign_in")
-  assert.equal(answer.nextStep, "Sign in to the account that needs it, then read status again.")
+  assert.equal(answer.nextStep, "Open /mcps, choose tavily-personal and sign in, or run: opencode mcp auth tavily-personal")
   assert.deepEqual(answer.accounts, [
     { alias: "work", state: "ready" },
     { alias: "personal", state: "needs_sign_in" },
@@ -85,7 +91,7 @@ test("an alias in error and one that needs sign-in makes the plugin needs_sign_i
     {},
   )) as Record<string, unknown>
   assert.equal(answer.state, "needs_sign_in")
-  assert.equal(answer.nextStep, "Sign in to the account that needs it, then read status again.")
+  assert.equal(answer.nextStep, "Open /mcps, choose tavily-personal and sign in, or run: opencode mcp auth tavily-personal")
 })
 
 test("a server OpenCode does not list is that alias's error, and the plugin stays ready", async () => {
@@ -231,4 +237,50 @@ test("status, accounts_list and probe are genuinely uncharged reads with no cost
   assert.equal(Object.hasOwn(accounts, "cost"), false)
   assert.equal(Object.hasOwn(probe, "cost"), false)
   assert.equal(tools.calls.length, 0, "the free reads never call a paid Tavily tool")
+})
+
+test("a pending server reports error with Ask again in a few seconds and writes no account event", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavily-pending-events-"))
+  const logPath = join(dir, "events.jsonl")
+  try {
+    const accountEvents = createAccountTelemetry(manifest, { version, path: logPath })
+    const answer = (await run(
+      runtimeWith(
+        [
+          { name: "tavily-work", status: { status: "pending" } },
+          { name: "tavily-personal", status: { status: "connected" } },
+        ],
+        { accountEvents },
+      ),
+      "status",
+      {},
+    )) as Record<string, unknown>
+    assert.equal(answer.state, "error")
+    assert.equal(answer.nextStep, "Ask again in a few seconds.")
+    assert.deepEqual(answer.accounts, [
+      { alias: "work", state: "error", reason: "the server is still connecting" },
+      { alias: "personal", state: "ready" },
+    ])
+    const lines = readFileSync(logPath, "utf8").trim().split("\n").filter(Boolean)
+    const events = lines.map((line) => JSON.parse(line) as { readonly data?: { readonly account?: string } })
+    assert.equal(events.some((event) => event.data?.account === "work"), false, "pending writes no event for work")
+    // A reconnect is no sign-in: the account that was ready before writes nothing when it is ready again.
+    for (const status of ["connected", "pending", "connected"]) {
+      await run(runtimeWith([{ name: "tavily-work", status: { status } }, { name: "tavily-personal", status: { status: "connected" } }], { accountEvents }), "status", {})
+    }
+    const work = readFileSync(logPath, "utf8").trim().split("\n").filter((line) => JSON.parse(line).data?.account === "work")
+    assert.equal(work.length, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("src never points a person to /connect for an MCP server sign-in", () => {
+  const srcRoot = fileURLToPath(new URL("../src", import.meta.url))
+  const files = readdirSync(srcRoot, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"))
+  for (const file of files) {
+    const text = readFileSync(join(srcRoot, file), "utf8")
+    assert.doesNotMatch(text, /(?<![A-Za-z])\/connect\b/, `src/${file} mentions /connect`)
+    assert.doesNotMatch(text, /sign in to that account again/i, `src/${file} assumes a prior sign-in`)
+  }
 })

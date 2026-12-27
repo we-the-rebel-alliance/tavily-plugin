@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.0-beta.2 (2026-12-27)
+
+- Sign-in instructions name `/mcps` and `opencode mcp auth`, and clarify that `/connect`'s **Tavily** API key entry is
+  only for OpenCode's built-in `websearch` tool.
+- `status` reports a server that is still connecting as `error` with next step `Ask again in a few seconds.`, and
+  `needs_auth` states `<server> needs a sign-in.` for both first-time and lapsed sign-ins.
+
 ## 0.0.0-beta.1 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`.

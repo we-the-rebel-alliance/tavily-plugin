@@ -1363,7 +1363,7 @@ async function actFixture(options: { readonly tool?: ToolHost; readonly access?:
   const { publicKey, privateKey } = generateKeyPairSync("ed25519")
   const spent = new Set<string>()
   const now = 1_800_000_000
-  const installed = { package: packageName, version: "0.0.0-beta.1", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const installed = { package: packageName, version: "0.0.0-beta.2", directory: process.cwd(), hash: manifestHash(manifest), manifest }
   const registration = await register(context, manifest, handlersFor(runtime), {
     ...(runtime.mcpAllowance === undefined ? {} : { mcpGuard: runtime.mcpAllowance }),
     grant: {

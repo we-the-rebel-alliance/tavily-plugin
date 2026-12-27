@@ -18,7 +18,9 @@ The mechanism is `mcp`: Tavily's hosted MCP server holds the credential, and Ope
 | `work` | `tavily-work` |
 | `personal` | `tavily-personal` |
 
-Sign in to each server once through OpenCode's MCP sign-in; `/connect` lists the server names. Each server has its own
+Sign in to each MCP server in `/mcps` (choose `tavily` or `tavily-<alias>` and press Enter), or run
+`opencode mcp auth <server>`. That MCP server sign-in is enough for this plugin; OpenCode's separate **Tavily** API key
+entry in `/connect` is only for OpenCode's built-in `websearch` tool. Each server has its own
 OAuth session, so two aliases are two independent sign-ins. OpenCode asks Tavily's OAuth server, whose metadata
 advertises `openid offline_access`, so a sign-in can be refreshed. The plugin never sees the token, stores none, and
 offers no API key option.
@@ -65,8 +67,9 @@ provider call and carry no cost field.
 | no entry under the server's name | `error`, "OpenCode lists no such server" |
 
 The plugin's own state is `error` when the plugin has a problem of its own, such as a server it could not register or an
-agent list it could not read; else `needs_sign_in` when an alias does; else `ready`. An alias's own `error` stays on
-that alias in `accounts[]`, and `nextStep` is the first plugin problem, the sign-in sentence, or null.
+agent list it could not read; else `needs_sign_in` when an alias does; else `error` while a server is still connecting;
+else `ready`. Any other `error` of an alias stays on that alias in `accounts[]`. `nextStep` is the first plugin problem,
+where to sign in, `Ask again in a few seconds.`, or null.
 
 `accounts_list` takes no account and returns every configured alias with its server, non-secret label and `active` state
 without mutating active credentials. Disconnecting or revoking one alias cleans up only that alias without affecting
