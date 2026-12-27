@@ -8,7 +8,7 @@
  */
 import { accountStatuses, accountsOf, redactReason, statusAnswer, STATUS_SCHEMA, type AccountSignal } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
-import { signals } from "../provider/client.ts"
+import { serverName, signals } from "../provider/client.ts"
 import { EMPTY } from "./shared.ts"
 import type { HandlerRuntime } from "./index.ts"
 
@@ -36,9 +36,13 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
       const accounts = accountStatuses(profiles, accountSignals)
       // Every status list reaches the account recorder: a changed state writes its one event, an unchanged one none.
       // The call's W3C trace continues onto each event, so one request's account changes sit in one trace.
-      runtime.accountEvents.record(accounts, { traceparent: call.traceparent, tracestate: call.tracestate })
+      // A server that is still connecting is left out, so a reconnect does not read as a new sign-in.
+      runtime.accountEvents.record(
+        accounts.filter((account) => account.reason !== "the server is still connecting"),
+        { traceparent: call.traceparent, tracestate: call.tracestate },
+      )
 
-      return statusAnswer({
+      const answer = statusAnswer({
         manifest: runtime.manifest,
         version: runtime.version,
         hostVersion: runtime.hostVersion,
@@ -46,6 +50,16 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
         problems,
         unguardedAgents: await call.unguardedAgents(),
       })
+      if (problems.length > 0) return answer
+      const signInAlias = accounts.find((account) => account.state === "needs_sign_in")
+      if (signInAlias !== undefined) {
+        const server = serverName(runtime.manifest.plugin.name, signInAlias.alias)
+        return { ...answer, nextStep: `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}` }
+      }
+      if (accounts.some((account) => account.state === "error" && account.reason === "the server is still connecting")) {
+        return { ...answer, state: "error" as const, nextStep: "Ask again in a few seconds." }
+      }
+      return answer
     },
   }
 }

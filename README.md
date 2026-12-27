@@ -84,7 +84,7 @@ with its previewed bound as provider-reported evidence.
   import or call, which no repository here holds. This repository is Tavily's tools for an OpenCode session alone.
 - **Publishes:** a GitHub Release for each version tag with the packed plugin tarball (manifest capabilities
   version 2, on `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.2), its conformance report and `SHA256SUMS`; nothing to npm. The
-  docs site is published separately to GitHub Pages from `master`. `v0.0.0-beta.1` is a beta release for OpenCode 2.6.7.
+  docs site is published separately to GitHub Pages from `master`. `v0.0.0-beta.2` is a beta release for OpenCode 2.6.7.
 - **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`, pinned by tag in `package.json` and bundled
   into `dist/index.js`; OpenCode's plugin API from the host; and Tavily's hosted MCP server at
   `https://mcp.tavily.com/mcp/` with OAuth, which carries no version pin.
@@ -134,11 +134,15 @@ unknown scope text verbatim. `probe` itself claims no scopes and reports OpenCod
 Stock OpenCode, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.2
 opencode
 ```
 
-Run `/connect`, choose `tavily` and sign in. Ask the agent for `tools.tavily.status`: it names every alias, its state
+Open `/mcps`, choose `tavily` and sign in (or run `opencode mcp auth tavily`). That MCP server sign-in is the only one
+this plugin needs: signing in there is enough for all of its tools. OpenCode also lists a separate **Tavily** API key
+entry in `/connect`, which is only for OpenCode's built-in `websearch` tool. In an app that has no `/mcps`, open its
+list of MCP servers in the settings and sign in there. Ask the agent for `tools.tavily.status`: it names every alias,
+its state
 and one next step. [Installation](docs/getting-started/installation.md) has each step, and
 [Quick start](docs/getting-started/quickstart.md) explains the preview-then-commit flow and the confirmed paid call.
 

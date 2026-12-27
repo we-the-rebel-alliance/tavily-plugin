@@ -98,7 +98,7 @@ function stateRefusal(name: string, entry: ServerEntry | undefined): never {
   const signal = signalFor(entry)
   if (signal.state === "needs_sign_in") {
     throw new RegisterError(
-      refusal("NEEDS_SIGN_IN", `the ${name} server needs a Tavily sign-in`, "Sign in to that account through OpenCode's MCP sign-in, then plan a new call."),
+      refusal("NEEDS_SIGN_IN", `${name} needs a sign-in.`, `Open /mcps, choose ${name} and sign in, or run: opencode mcp auth ${name}`),
     )
   }
   const reason = signal.state === "error" ? `: ${signal.reason}` : ""
@@ -166,7 +166,9 @@ export async function callTavilyTool(
       )
     }
     if (/\b(?:401|403)\b|authori[sz]|forbidden|sign.?in/i.test(line)) {
-      throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan a new call."))
+      throw new RegisterError(
+        refusal("NEEDS_SIGN_IN", `${name} needs a sign-in: ${line}`, `Open /mcps, choose ${name} and sign in, or run: opencode mcp auth ${name}`),
+      )
     }
     if (/rate.?limit|too many requests|\b429\b/i.test(line)) {
       throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait before planning a new call; no automatic retry is made."))

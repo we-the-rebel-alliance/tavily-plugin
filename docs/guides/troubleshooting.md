@@ -2,8 +2,8 @@
 
 ## `status` says `needs_sign_in` for an alias
 
-Sign in to that alias's MCP server (`tavily`, or `tavily-<alias>`) through OpenCode's MCP sign-in, then read `status`
-again. Each alias has its own OAuth session.
+Open `/mcps`, choose that alias's MCP server (`tavily`, or `tavily-<alias>`) and sign in (or run
+`opencode mcp auth <server>`), then read `status` again. Each alias has its own OAuth session.
 
 ## `status` says `error` for an alias
 

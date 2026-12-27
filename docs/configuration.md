@@ -15,8 +15,8 @@ Every option is set in the plugin's entry in `opencode.json`. The table below is
 
 ## One account
 
-No options are needed: the plugin serves one `default` account, whose MCP server is `tavily`. Sign in to it through
-OpenCode's MCP sign-in.
+No options are needed: the plugin serves one `default` account, whose MCP server is `tavily`.
+Open `/mcps`, choose `tavily` and sign in, or run `opencode mcp auth tavily`.
 
 ## Several accounts
 
@@ -24,7 +24,7 @@ OpenCode's MCP sign-in.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.1",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.2",
       "options": {
         "access": "ask-changes",
         "accounts": {

@@ -10,10 +10,10 @@
 ## Install a release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.2
 ```
 
-`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7. A Git install does not update by itself: remove the exact tag you
+`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. A Git install does not update by itself: remove the exact tag you
 installed and add the next one. Start a new OpenCode session after the install.
 
 The plugin is made for OpenCode `2.6.7`; another version still starts and `status` reports it as untested. Only a
@@ -24,14 +24,17 @@ missing host API refuses, naming it. `tested` stays empty until stock binary pro
 The plugin registers one Tavily MCP server per account alias: `tavily` for `default`, and `tavily-<alias>` for another.
 OpenCode holds each server's OAuth, so the plugin never sees a token.
 
-1. In OpenCode, run `/connect` and choose `tavily`.
+1. In OpenCode, run `/mcps`, choose `tavily`, and press Enter to sign in (or run `opencode mcp auth tavily`). That MCP
+   server sign-in is enough for all of this plugin's tools. The separate **Tavily** API key entry in `/connect` is only
+   for OpenCode's built-in `websearch` tool.
 2. Sign in to Tavily and approve the connection. Tavily's OAuth metadata advertises `openid offline_access`, so OpenCode
    can refresh the sign-in later without the person present. The plugin controls no OAuth scope request and cannot
    verify a grant; the host's connection screen explains those two scope names, shows requested scopes at review, and
    shows only scopes a fresh probe confirms as granted after connection.
 3. Start a new session.
 
-Repeat for each alias you configured: run `/connect` and choose that alias's server, `tavily-work` for `work`.
+Repeat for each alias you configured: run `/mcps`, choose that alias's server (`tavily-work` for `work`), and press
+Enter to sign in, or run `opencode mcp auth tavily-work`.
 
 ## First check
 

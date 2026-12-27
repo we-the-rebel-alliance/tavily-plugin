@@ -28,7 +28,7 @@
 import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { COMMIT_INPUT, type MethodCall, type MethodHandler, refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
-import type { ServerList } from "../provider/client.ts"
+import { serverName, type ServerList } from "../provider/client.ts"
 import { callTavilyTool, type ToolHost } from "../provider/tools.ts"
 import type { McpActionAllowance } from "@we-the-rebel-alliance/plugin-contract/register"
 
@@ -958,14 +958,16 @@ function reportedCredits(result: unknown): number | undefined {
  * `status`, or a string, or text, that begins `Research Error:`. It is a failure, never data, and the status decides the
  * code. The message is redacted before it reaches a person, so a token or an address in a vendor line is never repeated.
  */
-function refuseFailure(tool: Tool, output: unknown, text: string): void {
+function refuseFailure(server: string, tool: Tool, output: unknown, text: string): void {
   const body = isRecord(output) ? output : parseJson(text)
   const message = failureMessage(body, output, text)
   if (message === undefined) return
   const status = isRecord(body) && typeof body["status"] === "number" ? body["status"] : undefined
   const line = redactReason(clip(message, 120))
   if (status === 401 || status === 403) {
-    throw new RegisterError(refusal("NEEDS_SIGN_IN", `Tavily's ${tool} refused the account's sign-in: ${line}`, "Sign in to that account again, then plan a new call."))
+    throw new RegisterError(
+      refusal("NEEDS_SIGN_IN", `${server} needs a sign-in: ${line}`, `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}`),
+    )
   }
   if (status === 429) throw new RegisterError(refusal("RATE_LIMITED", `Tavily's ${tool} hit Tavily's rate limit: ${line}`, "Wait before planning a new call; no automatic retry is made."))
   if (status === 432 || status === 433) {
@@ -1020,7 +1022,7 @@ function commitHandler(
       const planId = typeof input["planId"] === "string" ? input["planId"] : ""
       if (planId === "") throw planInvalid("the commit carries no planId", "Pass the planId the preview answered, then commit it.")
       const answer = await callTavilyTool(parts.tool, parts.mcp, parts.plugin, call.account, action.tool, plan.input, call, parts.mcpAllowance)
-      refuseFailure(action.tool, answer.output, answer.text)
+      refuseFailure(serverName(parts.plugin, call.account), action.tool, answer.output, answer.text)
       const result = answer.output === undefined ? (parseJson(answer.text) ?? answer.text) : answer.output
       const credits = reportedCredits(result)
       const usage =
