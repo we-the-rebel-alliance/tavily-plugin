@@ -465,11 +465,11 @@
     }
   ],
   "grants": {
-    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAEVUltBfi4D6vfsdRhbgtGk9apnZ/vDaAdPWBl6mcp0o=\n-----END PUBLIC KEY-----\n",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAqmOFNNV5BvQ8a5mdxWL4VDVXKyde4SpqIZswvOloeTk=\n-----END PUBLIC KEY-----\n",
     "cases": [
       {
         "name": "valid",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.2FpG4R6YHxAM3lAh0_6F34hMHybYa4lm-40JlQLB3L73p-JYQs80BG0OqgQSxvPQc4ESwCvcs0kcFyzyoNl6Aw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.MoNGmqX4j0GqEIpugxksfv0j2fhR1K5Qj1pVCT_qgd5a-e75Kksd0K4VJdLAAS_6rQqDTcEEa7l1IYVbKH1LDA",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -497,7 +497,7 @@
       },
       {
         "name": "wrong audience",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL290aGVyLXBsdWdpbiIsImNvbnN1bWVyIjoiY29uc3VtZXI6Zml4dHVyZSIsImNhcGFiaWxpdHkiOiJjb21taXRfc2VhcmNoIiwiYWNjb3VudCI6IndvcmsiLCJzY29wZSI6e30sImFjdCI6InRhdmlseS5zZWFyY2giLCJkaWdlc3QiOiJzaGEyNTY6YzJlZDYyNGY5MGNiOTEzMjkxZGYwOTFlNGE4ZmMyMGMzNjY3Y2Y4OGZiOGQyY2Q1NmY2NmU5ZmJiMGU3MDE3ZiIsIm1hbmlmZXN0Ijoic2hhMjU2OmZiMTA3ODAxNGIzNzBlZjc5YjYwOGY5YjA4ZjIxNTViZWExOTBlMzYwNzBlYjY4MGZkZjhiY2ZmYTA3ZmMxYWIiLCJpYXQiOjE3OTk5OTk5OTUsImV4cCI6MTgwMDAwMDA1NSwianRpIjoidGF2aWx5X3dyb25nX2F1ZF8xIiwiY2ZtIjp0cnVlfQ.1uRQ6vxIn7UEkBCR762jKGEWJM2XFG34q7zYrft2pHlM8XojRoYlsUrYGD9ecssMgOKT5CX2Yf2TPzt_bm_LCg",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL290aGVyLXBsdWdpbiIsImNvbnN1bWVyIjoiY29uc3VtZXI6Zml4dHVyZSIsImNhcGFiaWxpdHkiOiJjb21taXRfc2VhcmNoIiwiYWNjb3VudCI6IndvcmsiLCJzY29wZSI6e30sImFjdCI6InRhdmlseS5zZWFyY2giLCJkaWdlc3QiOiJzaGEyNTY6YzJlZDYyNGY5MGNiOTEzMjkxZGYwOTFlNGE4ZmMyMGMzNjY3Y2Y4OGZiOGQyY2Q1NmY2NmU5ZmJiMGU3MDE3ZiIsIm1hbmlmZXN0Ijoic2hhMjU2OmZiMTA3ODAxNGIzNzBlZjc5YjYwOGY5YjA4ZjIxNTViZWExOTBlMzYwNzBlYjY4MGZkZjhiY2ZmYTA3ZmMxYWIiLCJpYXQiOjE3OTk5OTk5OTUsImV4cCI6MTgwMDAwMDA1NSwianRpIjoidGF2aWx5X3dyb25nX2F1ZF8xIiwiY2ZtIjp0cnVlfQ.Ch191ebINW2cpKi1sCeMoAMHo5fldW3JSgxkmuyLERvSu0KMwLCskP8ANBZO0O41uEJwGngbVWZjtNTmJK5xAA",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -526,7 +526,7 @@
       },
       {
         "name": "replayed",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.2FpG4R6YHxAM3lAh0_6F34hMHybYa4lm-40JlQLB3L73p-JYQs80BG0OqgQSxvPQc4ESwCvcs0kcFyzyoNl6Aw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.MoNGmqX4j0GqEIpugxksfv0j2fhR1K5Qj1pVCT_qgd5a-e75Kksd0K4VJdLAAS_6rQqDTcEEa7l1IYVbKH1LDA",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -557,7 +557,7 @@
       },
       {
         "name": "expired",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5MDAwLCJleHAiOjE3OTk5OTkwNjAsImp0aSI6InRhdmlseV9leHBpcmVkXzEiLCJjZm0iOnRydWV9.apA9B3R_0HfrXAlwKxJ-k5oVaFiQnOQvhZVDvWapsOTMXv1YsMGTD87IGcnN3ItI3IDSXqcmOSZ8s8TFpkACAg",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5MDAwLCJleHAiOjE3OTk5OTkwNjAsImp0aSI6InRhdmlseV9leHBpcmVkXzEiLCJjZm0iOnRydWV9.1ztnQMdsmc88Yl95QlAt2aiUbGVCUw13NUUcd95VCV-nqn846LST6uwQEi3gA7YweBZLIpEFwlamT5nwk9ggDg",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -586,7 +586,7 @@
       },
       {
         "name": "digest mismatch",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmVkMDIxZDdkNWJlMWNkMzM5MTVmODMzNTU3YmI3MzQ2MDBiZmI0MDczN2U4NWQ2MTYyZjY3YzM2ZDlkMTcxNjMiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV9kaWdlc3RfMSIsImNmbSI6dHJ1ZX0.4XcwEuHM9S51G7EMGvc9eQ6dN08iniqtKm8Gx2rUdAMNVibdGIw3fxHmyfM6V6185tEM3EDCfCcfFvDdwcF3Cw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmVkMDIxZDdkNWJlMWNkMzM5MTVmODMzNTU3YmI3MzQ2MDBiZmI0MDczN2U4NWQ2MTYyZjY3YzM2ZDlkMTcxNjMiLCJtYW5pZmVzdCI6InNoYTI1NjpmYjEwNzgwMTRiMzcwZWY3OWI2MDhmOWIwOGYyMTU1YmVhMTkwZTM2MDcwZWI2ODBmZGY4YmNmZmEwN2ZjMWFiIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV9kaWdlc3RfMSIsImNmbSI6dHJ1ZX0.c28fP0TOSrBgG5CVLASVrFoWjRU8ZbHxN08EmeEh9a0m68peQZP82ejO_NXePOC4wLf5JCywTZx6U6ij8vz9DQ",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -647,7 +647,7 @@
     "emitted": [],
     "status": {
       "name": "tavily",
-      "version": "0.0.0-beta.3",
+      "version": "0.0.0-beta.4",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",

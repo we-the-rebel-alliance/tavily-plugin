@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/tavily-plugin",
-  "version": "0.0.0-beta.3",
+  "version": "0.0.0-beta.4",
   "private": true,
   "description": "Tavily web search, page reading, site maps, crawls and cited research for OpenCode agents, one account per alias, previewed and committed with their credit cost",
   "keywords": [
@@ -1590,7 +1590,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.3",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.7",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

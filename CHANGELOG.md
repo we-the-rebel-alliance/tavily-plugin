@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.0-beta.4 (2026-12-28)
+
+- **Contract:** moves to `plugin-contract` `v0.0.0-beta.7` (commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444`) over `git+https://` and rebuilds `dist/index.js`.
+
 ## 0.0.0-beta.3 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.
