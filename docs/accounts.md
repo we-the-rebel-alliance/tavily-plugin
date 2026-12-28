@@ -5,7 +5,9 @@ Several aliases at once, each signed in separately.
 <!-- generated:accounts -->
 Accounts are held by the **mcp** mechanism: the vendor's MCP server holds them.
 
-The profile has no fields.
+| Field | Type | Required |
+|---|---|---|
+| `oauth` | object | no |
 <!-- /generated:accounts -->
 
 ## Sign in per alias
@@ -29,6 +31,9 @@ The plugin does not control the OAuth request and cannot verify what Tavily gran
 only those two known scope names (`openid` for identity and `offline_access` for refresh); the host shows the scopes it
 requested at review, and only the scopes a fresh probe confirms after connection. A missing scope is limited access, not
 a successful grant, and an unknown scope name stays visible verbatim.
+
+For remote or hosted OpenCode instances, set `oauth.redirectUri` (with `oauth.callbackPort` for `https:` redirects)
+globally or per alias under `accounts.<alias>.oauth`. These are redirect settings only, not credentials.
 
 The plugin owns the servers it names. The contract's accounts module sets each alias's config under its name, so a
 server you already configured as `tavily` or `tavily-<alias>` is replaced by the plugin's config. Use another name for

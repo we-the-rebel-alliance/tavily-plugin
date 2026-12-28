@@ -7,6 +7,7 @@
  */
 import type { AccountSignal, MCPServerConfig } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { accountLabel, accountName, redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import type { OAuthOverrides } from "../oauth.ts"
 
 /** Tavily's hosted MCP server. One server per alias uses it; the plugin adds no path and no query. */
 export const MCP_URL = "https://mcp.tavily.com/mcp/"
@@ -39,10 +40,12 @@ export interface ServerList {
   list(): Promise<{ readonly data: readonly ServerEntry[] }>
 }
 
-/** What the per-alias server config sets: how long one call may run. */
+/** What the per-alias server config sets: how long one call may run, and optional OAuth redirect overrides. */
 interface ServerConfigInput {
   /** The MCP server's `timeout.execution`, from the plugin's `executionTimeoutMs`. */
   readonly executionTimeoutMs: number
+  /** Optional hosted or loopback OAuth redirect settings forwarded to OpenCode. */
+  readonly oauth?: OAuthOverrides
 }
 
 /**
@@ -52,10 +55,14 @@ interface ServerConfigInput {
  * aliases apart, because that config has no display-title field.
  */
 export function serverConfig(input: ServerConfigInput): MCPServerConfig {
+  const oauth: Record<string, unknown> = {
+    ...(input.oauth?.redirectUri === undefined ? {} : { redirect_uri: input.oauth.redirectUri }),
+    ...(input.oauth?.callbackPort === undefined ? {} : { callback_port: input.oauth.callbackPort }),
+  }
   return {
     type: "remote",
     url: MCP_URL,
-    oauth: {},
+    oauth,
     timeout: { execution: input.executionTimeoutMs },
   }
 }

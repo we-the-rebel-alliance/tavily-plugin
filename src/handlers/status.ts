@@ -51,10 +51,12 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
         unguardedAgents: await call.unguardedAgents(),
       })
       if (problems.length > 0) return answer
-      const signInAlias = accounts.find((account) => account.state === "needs_sign_in")
-      if (signInAlias !== undefined) {
-        const server = serverName(runtime.manifest.plugin.name, signInAlias.alias)
-        return { ...answer, nextStep: `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}` }
+      if (answer.state === "needs_sign_in") {
+        const signInAlias = accounts.find((account) => account.state === "needs_sign_in")
+        if (signInAlias !== undefined) {
+          const server = serverName(runtime.manifest.plugin.name, signInAlias.alias)
+          return { ...answer, nextStep: `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}` }
+        }
       }
       if (accounts.some((account) => account.state === "error" && account.reason === "the server is still connecting")) {
         return { ...answer, state: "error" as const, nextStep: "Ask again in a few seconds." }

@@ -16,7 +16,7 @@ test("the package and the manifest share one name and version", () => {
   assert.equal(packageName, "@we-the-rebel-alliance/tavily-plugin")
   assert.equal(manifest.plugin.name, "tavily")
   assert.equal(packageName, `@we-the-rebel-alliance/${manifest.plugin.name}-plugin`)
-  assert.equal(version, "0.0.0-beta.4")
+  assert.equal(version, "0.0.14")
   assert.equal(checkManifest(manifest).ok, true)
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })
@@ -36,12 +36,41 @@ test("the plugin declares no sources and no bus event, and its five actions spen
   assert.deepEqual(manifest.plugin.host, { opencode: "2.6.7", tested: [] })
 })
 
-test("accounts are held by the vendor's MCP server, one empty profile per alias", () => {
+test("accounts are held by the vendor's MCP server, with optional per-alias oauth redirect overrides", () => {
   assert.deepEqual(manifest.accounts, { via: "mcp", profile: { $ref: "#/options/properties/accounts/additionalProperties" }, owner: "mcp" })
   const options = manifest.options as { readonly properties: Record<string, Record<string, unknown>> }
   const accounts = options.properties.accounts
   assert.ok(accounts !== undefined)
-  assert.deepEqual(accounts.additionalProperties, { type: "object", properties: {}, additionalProperties: false })
+  assert.deepEqual(accounts.additionalProperties, {
+    type: "object",
+    properties: {
+      oauth: {
+        type: "object",
+        description: "Per-alias OAuth redirect overrides for remote or hosted OpenCode instances.",
+        properties: {
+          redirectUri: { type: "string" },
+          callbackPort: { type: "integer" },
+        },
+        additionalProperties: false,
+      },
+    },
+    additionalProperties: false,
+  })
+  assert.deepEqual(options.properties.oauth, {
+    type: "object",
+    description: "Default OAuth redirect overrides for remote or hosted OpenCode instances.",
+    properties: {
+      redirectUri: {
+        type: "string",
+        description: "A hosted https: or loopback http: OAuth redirect URL.",
+      },
+      callbackPort: {
+        type: "integer",
+        description: "The local port a proxy forwards an https: redirect to; set only with an https: redirectUri.",
+      },
+    },
+    additionalProperties: false,
+  })
 })
 
 test("every callable is classified, including the pass-through tools", () => {

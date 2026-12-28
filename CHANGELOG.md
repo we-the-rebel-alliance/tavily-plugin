@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.14 (2026-12-28)
+
+- **OAuth redirects:** accepts `oauth.redirectUri` and `oauth.callbackPort` globally and per alias under `accounts.<alias>.oauth`, forwarding them to OpenCode's remote MCP config.
+- **Contract:** moves to `plugin-contract` `v0.8.1` (commit `ac7885054679c116c4df5633dfd6a258063fd324`) over `git+https://` and rebuilds `dist/index.js`.
+
 ## 0.0.0-beta.4 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` `v0.0.0-beta.7` (commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444`) over `git+https://` and rebuilds `dist/index.js`.
