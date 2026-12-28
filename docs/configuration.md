@@ -7,7 +7,8 @@ Every option is set in the plugin's entry in `opencode.json`. The table below is
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: all runs every method not marked effect ask or deny, ask-changes asks before a non-read, read-only turns every non-read off; a method's effect deny always refuses. |
-| `accounts` | object | none | One empty profile per account alias. The alias is the whole setting; no secret goes in a profile. |
+| `accounts` | object | none | One profile per account alias. Optionally configure per-alias oauth redirect overrides; no secret goes in a profile. |
+| `oauth` | object | none | Default OAuth redirect overrides for remote or hosted OpenCode instances. |
 | `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on any OpenCode version; status reports versions other than 2.6.7 as untested. |
 | `websearch` | boolean | `true` | Select OpenCode's built-in Tavily provider for the websearch tool when nothing earlier chose one. |
 | `executionTimeoutMs` | integer | `900000` | How long one Tavily tool call may run, in milliseconds: 1 minute to 1 hour. Research needs the most time. |
@@ -24,7 +25,7 @@ Open `/mcps`, choose `tavily` and sign in, or run `opencode mcp auth tavily`.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.4",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.14",
       "options": {
         "access": "ask-changes",
         "accounts": {
@@ -48,8 +49,11 @@ Open `/mcps`, choose `tavily` and sign in, or run `opencode mcp auth tavily`.
   asks by default. A rule the person or an app adds later still wins for one tool.
   `status` does not repeat the level; `status.unguardedAgents` and `nextStep` report an agent whose generated rules are
   missing.
-- **`accounts`** is one profile per alias. The profile is empty: the alias is the whole setting, and no secret goes in
-  a profile. Each alias gets its own MCP server (`tavily-work`, `tavily-personal`) and its own OAuth sign-in.
+- **`accounts`** is one profile per alias. Each alias gets its own MCP server (`tavily-work`, `tavily-personal`) and its
+  own OAuth sign-in. Optionally set `accounts.<alias>.oauth` to override the top-level `oauth` redirect settings; no
+  secret goes in a profile.
+- **`oauth`** sets default `redirectUri` (and `callbackPort` for `https:` redirects) for remote or hosted OpenCode
+  instances.
 - **`websearch`** (default `true`) selects OpenCode's built-in Tavily web search provider when nothing earlier chose
   one. The plugin adds no provider of its own. A `websearch` choice in `opencode.json` is applied by OpenCode after
   package plugins, so that choice wins; the plugin cannot see it. `false` leaves OpenCode's web search completely alone.

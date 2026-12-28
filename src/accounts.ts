@@ -4,6 +4,7 @@
  */
 import { accountName, accountsOf, registerAccounts, type AccountsContext, type AccountsRegistration } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { mergeOAuthOverrides, parseOAuthOverrides, type OAuthOverrides } from "./oauth.ts"
 import { serverConfig, type ServerEntry } from "./provider/client.ts"
 import type { PluginOptions } from "./options.ts"
 
@@ -47,14 +48,26 @@ export async function registerMcpAccounts(
   settings: PluginOptions,
   hooks: RegisterHooks = {},
 ): Promise<TavilyAccountsRegistration> {
+  const plan = accountsOf(manifest, options)
+  const aliases = plan.ok ? plan.value.accounts.map((account) => account.alias) : []
+  const resolvedOAuth = new Map<string, OAuthOverrides | undefined>()
+  if (plan.ok) {
+    for (const account of plan.value.accounts) {
+      const aliasOAuth = parseOAuthOverrides(account.profile?.oauth, `options.accounts.${account.alias}.oauth`, false)
+      resolvedOAuth.set(account.alias, mergeOAuthOverrides(settings.oauth, aliasOAuth, account.alias))
+    }
+  }
   const registration = await registerAccounts(context, {
     manifest,
     options,
-    server: (_account, _name) => serverConfig({ executionTimeoutMs: settings.executionTimeoutMs }),
+    server: (account, _name) => {
+      const oauth = resolvedOAuth.get(account.alias)
+      return serverConfig({
+        executionTimeoutMs: settings.executionTimeoutMs,
+        ...(oauth === undefined ? {} : { oauth }),
+      })
+    },
   })
-
-  const plan = accountsOf(manifest, options)
-  const aliases = plan.ok ? plan.value.accounts.map((account) => account.alias) : []
   const lastState = new Map<string, { readonly connected: boolean; readonly credentialID?: string }>()
   const serverToAlias = new Map<string, string>(aliases.map((alias) => [accountName(manifest.plugin.name, alias), alias]))
 

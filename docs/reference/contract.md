@@ -28,12 +28,12 @@ asks every repository to state the same five lines; this page is the full versio
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins its tag, for example
-  `github:we-the-rebel-alliance/tavily-plugin#v0.0.0-beta.4`. The docs site is published separately to GitHub Pages from
+  `github:we-the-rebel-alliance/tavily-plugin#v0.0.14`. The docs site is published separately to GitHub Pages from
   `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
 
-  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) `v0.0.0-beta.7`, pinned at commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444` (in `package.json` and `package-lock.json`). It is a development
+  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) `v0.8.1`, pinned at commit `ac7885054679c116c4df5633dfd6a258063fd324` (in `package.json` and `package-lock.json`). It is a development
     dependency; the contract modules the plugin uses are bundled into `dist/index.js`.
   - OpenCode's `@opencode/plugin` 2.6.7 host API, pinned exactly in `devDependencies`; the plugin is made
     for OpenCode 2.6.7, and `status` reports any other version as untested.

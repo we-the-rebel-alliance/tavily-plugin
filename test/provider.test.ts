@@ -14,6 +14,18 @@ test("the per-alias server is Tavily's one MCP URL with its own OAuth", () => {
     timeout: { execution: 900_000 },
   })
   assert.deepEqual(Object.keys(serverConfig(CONFIG)).sort(), ["oauth", "timeout", "type", "url"])
+  assert.deepEqual(serverConfig({ ...CONFIG, oauth: { redirectUri: "https://vm.example.test/cb", callbackPort: 8765 } }), {
+    type: "remote",
+    url: "https://mcp.tavily.com/mcp/",
+    oauth: { redirect_uri: "https://vm.example.test/cb", callback_port: 8765 },
+    timeout: { execution: 900_000 },
+  })
+  assert.deepEqual(serverConfig({ ...CONFIG, oauth: { redirectUri: "http://127.0.0.1:9000/cb" } }), {
+    type: "remote",
+    url: "https://mcp.tavily.com/mcp/",
+    oauth: { redirect_uri: "http://127.0.0.1:9000/cb" },
+    timeout: { execution: 900_000 },
+  })
 })
 
 test("the account name is the one OpenCode signs in to", () => {

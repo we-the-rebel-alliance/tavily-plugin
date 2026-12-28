@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/tavily-plugin",
-  "version": "0.0.0-beta.4",
+  "version": "0.0.14",
   "private": true,
   "description": "Tavily web search, page reading, site maps, crawls and cited research for OpenCode agents, one account per alias, previewed and committed with their credit cost",
   "keywords": [
@@ -91,12 +91,41 @@
         },
         "accounts": {
           "type": "object",
-          "description": "One empty profile per account alias. The alias is the whole setting; no secret goes in a profile.",
+          "description": "One profile per account alias. Optionally configure per-alias oauth redirect overrides; no secret goes in a profile.",
           "additionalProperties": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "oauth": {
+                "type": "object",
+                "description": "Per-alias OAuth redirect overrides for remote or hosted OpenCode instances.",
+                "properties": {
+                  "redirectUri": {
+                    "type": "string"
+                  },
+                  "callbackPort": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
             "additionalProperties": false
           }
+        },
+        "oauth": {
+          "type": "object",
+          "description": "Default OAuth redirect overrides for remote or hosted OpenCode instances.",
+          "properties": {
+            "redirectUri": {
+              "type": "string",
+              "description": "A hosted https: or loopback http: OAuth redirect URL."
+            },
+            "callbackPort": {
+              "type": "integer",
+              "description": "The local port a proxy forwards an https: redirect to; set only with an https: redirectUri."
+            }
+          },
+          "additionalProperties": false
         },
         "allowUntestedHost": {
           "type": "boolean",
@@ -1590,7 +1619,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.7",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

@@ -23,7 +23,7 @@ test("status names the plugin, the host and both accounts, and costs nothing", a
   assert.deepEqual(Object.keys(answer).sort(), [...STATUS_KEYS].sort())
   assert.equal(answer.cost, undefined)
   assert.equal(answer.name, "tavily")
-  assert.equal(answer.version, "0.0.0-beta.4")
+  assert.equal(answer.version, "0.0.14")
   assert.deepEqual(answer.host, { version: "2.6.7", range: "2.6.7", tested: [], note: "OpenCode 2.6.7 is the supported target for tavily, and has not been recorded as tested yet." })
   assert.equal(answer.state, "ready")
   assert.equal(answer.nextStep, null)
@@ -51,7 +51,7 @@ test("an alias that needs sign-in is the plugin's next step", async () => {
   ])
 })
 
-test("an alias in error stays on that alias; the plugin is only error for its own problems", async () => {
+test("an alias in error puts the plugin in error state with the redacted reason as nextStep", async () => {
   const disabled = (await run(
     runtimeWith([
       { name: "tavily-work", status: { status: "disabled" } },
@@ -60,8 +60,8 @@ test("an alias in error stays on that alias; the plugin is only error for its ow
     "status",
     {},
   )) as Record<string, unknown>
-  assert.equal(disabled.state, "ready")
-  assert.equal(disabled.nextStep, null)
+  assert.equal(disabled.state, "error")
+  assert.equal(disabled.nextStep, "the server is disabled")
   assert.deepEqual(disabled.accounts, [
     { alias: "work", state: "error", reason: "the server is disabled" },
     { alias: "personal", state: "ready" },
@@ -75,13 +75,13 @@ test("an alias in error stays on that alias; the plugin is only error for its ow
     "status",
     {},
   )) as Record<string, unknown>
-  assert.equal(failed.state, "ready")
-  assert.equal(failed.nextStep, null)
+  assert.equal(failed.state, "error")
+  assert.match(String(failed.nextStep), /^the host failed at https:\/\/mcp\.tavily\.com\/cb\?access_token=…/)
   const accounts = failed.accounts as Record<string, unknown>[]
   assert.match(String(accounts[1]?.reason), /^the host failed at https:\/\/mcp\.tavily\.com\/cb\?access_token=…/)
 })
 
-test("an alias in error and one that needs sign-in makes the plugin needs_sign_in", async () => {
+test("an alias in error and one that needs sign-in puts the plugin in error state", async () => {
   const answer = (await run(
     runtimeWith([
       { name: "tavily-work", status: { status: "disabled" } },
@@ -90,14 +90,14 @@ test("an alias in error and one that needs sign-in makes the plugin needs_sign_i
     "status",
     {},
   )) as Record<string, unknown>
-  assert.equal(answer.state, "needs_sign_in")
-  assert.equal(answer.nextStep, "Open /mcps, choose tavily-personal and sign in, or run: opencode mcp auth tavily-personal")
+  assert.equal(answer.state, "error")
+  assert.equal(answer.nextStep, "the server is disabled")
 })
 
-test("a server OpenCode does not list is that alias's error, and the plugin stays ready", async () => {
+test("a server OpenCode does not list puts the plugin in error state", async () => {
   const answer = (await run(runtimeWith([{ name: "tavily-work", status: { status: "connected" } }]), "status", {})) as Record<string, unknown>
-  assert.equal(answer.state, "ready")
-  assert.equal(answer.nextStep, null)
+  assert.equal(answer.state, "error")
+  assert.equal(answer.nextStep, "OpenCode lists no such server")
   assert.deepEqual(answer.accounts, [
     { alias: "work", state: "ready" },
     { alias: "personal", state: "error", reason: "OpenCode lists no such server" },

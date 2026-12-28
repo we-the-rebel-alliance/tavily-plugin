@@ -6,6 +6,8 @@
  * `OPTIONS_INVALID`, in the contract's one form, and setup stops before anything is registered.
  */
 
+import { parseOAuthOverrides, type OAuthOverrides } from "./oauth.ts"
+
 /** The shortest call the manifest allows, in milliseconds: one minute. */
 export const MIN_EXECUTION_TIMEOUT_MS = 60_000
 
@@ -21,10 +23,12 @@ export interface PluginOptions {
   readonly websearch: boolean
   /** How long one Tavily tool call may run, in milliseconds. */
   readonly executionTimeoutMs: number
+  /** Optional default OAuth redirect overrides for remote or hosted OpenCode instances. */
+  readonly oauth?: OAuthOverrides
 }
 
 /** Every option the manifest declares, including the contract's. */
-const KNOWN = new Set(["access", "accounts", "allowUntestedHost", "websearch", "executionTimeoutMs"])
+const KNOWN = new Set(["access", "accounts", "allowUntestedHost", "oauth", "websearch", "executionTimeoutMs"])
 
 const invalid = (what: string): Error => new Error(`OPTIONS_INVALID: ${what}. Next step: fix the plugin's options in opencode.json.`)
 
@@ -40,5 +44,11 @@ export function pluginOptions(options: Readonly<Record<string, unknown>>): Plugi
     throw invalid(`"executionTimeoutMs" must be an integer from ${MIN_EXECUTION_TIMEOUT_MS} to ${MAX_EXECUTION_TIMEOUT_MS}`)
   }
 
-  return { websearch, executionTimeoutMs }
+  const oauth = parseOAuthOverrides(options.oauth, "options.oauth", true)
+
+  return {
+    websearch,
+    executionTimeoutMs,
+    ...(oauth === undefined ? {} : { oauth }),
+  }
 }

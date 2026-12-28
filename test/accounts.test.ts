@@ -185,3 +185,39 @@ test("disconnecting one alias via event stream revokes only that alias", async (
 
   assert.deepEqual(revoked, ["work"])
 })
+
+test("top-level and per-alias oauth redirect overrides forward redirect_uri and callback_port", async () => {
+  const { fake, servers } = context()
+  const options = {
+    oauth: { redirectUri: "https://vm.example.test/oauth/callback", callbackPort: 8765 },
+    accounts: {
+      work: {},
+      local: { oauth: { redirectUri: "http://127.0.0.1:9000/callback" } },
+    },
+  }
+  const reg = await registerMcpAccounts(fake, manifest, options, pluginOptions(options))
+  assert.deepEqual(reg.problems, [])
+  assert.deepEqual(servers.get("tavily-work"), {
+    type: "remote",
+    url: "https://mcp.tavily.com/mcp/",
+    oauth: { redirect_uri: "https://vm.example.test/oauth/callback", callback_port: 8765 },
+    timeout: { execution: 900_000 },
+  })
+  assert.deepEqual(servers.get("tavily-local"), {
+    type: "remote",
+    url: "https://mcp.tavily.com/mcp/",
+    oauth: { redirect_uri: "http://127.0.0.1:9000/callback" },
+    timeout: { execution: 900_000 },
+  })
+  await reg.dispose()
+})
+
+test("a per-alias oauth override with an https redirectUri and no inherited callbackPort is refused", async () => {
+  const { fake, servers } = context()
+  const options = { accounts: { work: { oauth: { redirectUri: "https://vm.example.test/oauth/callback" } } } }
+  await assert.rejects(
+    () => registerMcpAccounts(fake, manifest, options, pluginOptions(options)),
+    /OPTIONS_INVALID:.*callbackPort/,
+  )
+  assert.equal(servers.size, 0)
+})
