@@ -9,13 +9,15 @@ Tavily's hosted MCP server gives OpenCode five web tools, and this plugin connec
 alias, so a person can keep a work Tavily account and a personal one apart. It adds free reads of its own (`status`
 reports every alias and one next step, `probe` reports the owner of one alias and `accounts_list` lists configured
 aliases) and five typed spend actions (`tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and
-`tavily.research`), each previewed with a structured numeric `maxCredits` bound and committed on plain OpenCode after
-the person's fresh confirmation. It has no sources and no bus events.
+`tavily.research`), each previewed with a structured numeric `maxCredits` bound and committed on plain OpenCode through
+the contract's permission rules: allow-by-default under `all`, asking under `ask-changes` and denied under `read-only`.
+It has no sources and no bus events.
 
 It is for a person who asks an agent about the live web, and for the teams whose agents search, read and research with a
 Tavily plan. Tavily's server owns the tools and the sign-in; OpenCode holds the OAuth. Direct calls to the five
-action-backed raw tools ask every time (and are refused under `read-only`); a planned commit shows more before the
-person decides, asks once in total, and runs its own inner call once. The plugin sets no local spending limit and cannot
+action-backed raw tools follow the access level: allowed by default under `all`, asking with required metadata under
+`ask-changes`, and refused under `read-only`; a user OpenCode rule always applies. A planned commit shows more before
+the person decides and runs its own inner call once. The plugin sets no local spending limit and cannot
 read the balance. Credits are never converted to dollars, no USD price per credit is recorded, and the credit schedule
 is unverified. When Tavily reports `usage.credits`, the commit returns it reconciled with the previewed bound
 (`withinBound: false` when over bound) as provider-reported evidence, not host-authoritative settlement; when `usage` is
@@ -32,8 +34,9 @@ flowchart LR
 ```
 
 OpenCode loads the plugin, the plugin adds a server named `tavily` or `tavily-<alias>` with its own OAuth, and direct
-calls to the five action-backed raw Tavily tools ask every time (and are refused under `read-only`). A paid commit runs
-the provider tool once after confirmation; the plugin holds no credential and makes no network call itself.
+calls to the five action-backed raw Tavily tools follow the access level (allow-by-default under `all`, ask under
+`ask-changes`, refused under `read-only`). A paid commit runs the provider tool once through its inner allowance; the
+plugin holds no credential and makes no network call itself.
 
 ## Where to start
 

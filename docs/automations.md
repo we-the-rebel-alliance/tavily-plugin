@@ -2,8 +2,10 @@
 
 This plugin has no sources, so there is nothing to schedule: it declares no events feed, no snapshot and no cursor, and
 it creates no OpenCode automation. Its `status` and `probe` reads are on demand. Direct calls to the five
-action-backed raw Tavily tools ask every time (and are refused under `read-only`). Paid `plan_*`/`commit_*` calls work
-on plain OpenCode after confirmation.
+action-backed raw Tavily tools follow the access level (allow-by-default under `all`, ask under `ask-changes`, refused
+under `read-only`). Paid `plan_*`/`commit_*` calls work on plain OpenCode through the same permission rules; avoid
+automating a commit under `all` unless the preview and its `maxCredits` bound are already agreed in the automation's own
+text.
 
 Every committed run spends Tavily credits under the unverified credit schedule in [Security](security.md#spending); no
 USD price per credit is recorded, and the plugin sets no local limit. Decide how often it may run and which alias it

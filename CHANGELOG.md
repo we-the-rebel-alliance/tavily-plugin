@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.15] - 2026-12-30
+
+- **Contract:** moves to `plugin-contract` `v0.8.3` (commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`) over `git+https://` and rebuilds `dist/index.js`.
+- **Permissions:** adopts allow-by-default permissions under the default `options.access: "all"`; `ask-changes` prompts before every mutating method with `metadata: { required: true, input }` and no saved answer, `read-only` denies mutating methods, and manifest `effect: "deny"` and user OpenCode rules always apply. `methodRequiresAsk` is gone from the access module.
+- **Sources and actions audit:** keeps `sources` empty because all five Tavily MCP tools spend credits per call and a source would need a metered `dailyLimit` without bypassing the preview/commit cost bound; all five capabilities remain covered by `tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research` over the reviewed `mcp:` rows.
+- **Docs and skills:** describe the allow-by-default access levels, update the contract pin and install tag to `v0.0.15`, and refresh the generated docs and fixture.
+
 ## 0.0.14 (2026-12-28)
 
 - **OAuth redirects:** accepts `oauth.redirectUri` and `oauth.callbackPort` globally and per alias under `accounts.<alias>.oauth`, forwarding them to OpenCode's remote MCP config.

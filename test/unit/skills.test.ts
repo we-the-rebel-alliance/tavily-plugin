@@ -140,7 +140,7 @@ test("skill descriptions, tool names and examples match the installed manifest",
   for (const code of ["ACCOUNT_REQUIRED", "ACCOUNT_UNKNOWN", "PLAN_INVALID", "PLAN_USED"]) {
     assert.ok(main.content.includes(code), `the tavily skill recovers from ${code}`)
   }
-  assert.match(main.content, /Direct raw pass-through calls ask every time/i)
+  assert.match(main.content, /Direct raw pass-through calls follow the same levels/i)
   assert.match(main.content, /On stock OpenCode, every `plan_\*` and `commit_\*` call works/i)
   assert.match(main.content, /kind: "unknown", unit: "credits", limit, note/i)
   assert.match(main.content, /metadata: \{ required: true, input \}/i)

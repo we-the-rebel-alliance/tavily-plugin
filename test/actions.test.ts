@@ -881,34 +881,40 @@ test("the handler table declares exactly the manifest's non-MCP methods", () => 
   }
 })
 
-test("every plan works through the register on stock OpenCode, answers the unknown-price cost shape and commits after confirmation", async () => {
-  const runtime = runtimeFor()
-  const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
-  const harness = await registerHarness(runtime)
-  try {
-    for (const codemode of [false, true]) {
-      const before = tools.calls.length
-      const preview = (await harness.call("plan_search", { ...ACTION_VALUES["tavily.search"], account: "work" }, { codemode })) as Preview & { planId: string }
-      assert.equal(preview.method, "commit_search")
-      assert.deepEqual(preview.cost, {
-        kind: "unknown",
-        unit: "credits",
-        limit: preview.output.credit_cost.maxCredits,
-        note: preview.output.credit_cost.price.note,
-      })
-      assert.equal("usd_micros" in preview.cost, false)
-      assert.equal(tools.calls.length, before, "the preview spends nothing")
-      const committed = await harness.call("commit_search", { planId: preview.planId }, { codemode })
-      assert.equal(tools.calls.length, before + 1, "the confirmed commit runs its one tool")
-      assert.equal((committed as Committed).output.account, "work")
-      const ask = harness.assertions.find((entry) => entry.action === `tavily.commit_search`)
-      assert.ok(ask !== undefined)
-      assert.equal(ask.metadata?.required, true)
-      assert.equal(typeof ask.metadata?.input, "object")
-      assert.equal(ask.save, undefined)
+test("every plan works through the register on stock OpenCode, answers the unknown-price cost shape and commits under the access rules", async () => {
+  for (const access of ["all", "ask-changes"] as const) {
+    const runtime = runtimeFor()
+    const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
+    const harness = await registerHarness(runtime, { ...OPTIONS, access })
+    try {
+      for (const codemode of [false, true]) {
+        const before = tools.calls.length
+        const preview = (await harness.call("plan_search", { ...ACTION_VALUES["tavily.search"], account: "work" }, { codemode })) as Preview & { planId: string }
+        assert.equal(preview.method, "commit_search")
+        assert.deepEqual(preview.cost, {
+          kind: "unknown",
+          unit: "credits",
+          limit: preview.output.credit_cost.maxCredits,
+          note: preview.output.credit_cost.price.note,
+        })
+        assert.equal("usd_micros" in preview.cost, false)
+        assert.equal(tools.calls.length, before, "the preview spends nothing")
+        const committed = await harness.call("commit_search", { planId: preview.planId }, { codemode })
+        assert.equal(tools.calls.length, before + 1, "the commit runs its one tool")
+        assert.equal((committed as Committed).output.account, "work")
+        const ask = harness.assertions.find((entry) => entry.action === `tavily.commit_search`)
+        assert.ok(ask !== undefined)
+        assert.equal(typeof ask.metadata?.input, "object")
+        if (access === "ask-changes") {
+          assert.equal(ask.metadata?.required, true)
+          assert.equal(ask.save, undefined)
+        } else {
+          assert.notEqual(ask.metadata?.required, true, "access all is allow-by-default and forces no prompt")
+        }
+      }
+    } finally {
+      await harness.dispose()
     }
-  } finally {
-    await harness.dispose()
   }
 })
 
@@ -920,47 +926,54 @@ test("only the five action-backed raw tools carry an ask, and no wildcard row is
   assert.equal(manifest.methods["mcp:*"], undefined)
 })
 
-test("a direct raw write asks, the commit's fresh inner call is allowed once, and release ends it", async () => {
-  const harness = await registerHarness()
+test("a direct raw write follows the access level, the commit's fresh inner call is allowed once, and release ends it", async () => {
+  const action = "tavily-work_tavily_search"
+  const event = (id?: string): { readonly sessionID: string; readonly agent: string; readonly action: string; readonly resources: readonly string[]; readonly metadata: Record<string, unknown>; readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string }; effect: "allow" | "ask" | "deny"; message?: string } => ({
+    sessionID: "ses_test",
+    agent: "build",
+    action,
+    resources: ["*"],
+    metadata: {},
+    effect: "allow",
+    ...(id === undefined ? {} : { source: { type: "tool", messageID: "msg_guard", id } }),
+  })
+  const asking = await registerHarness(paidRuntime(), { ...OPTIONS, access: "ask-changes" })
   try {
-    const action = "tavily-work_tavily_search"
-    const event = (id?: string): { readonly sessionID: string; readonly agent: string; readonly action: string; readonly resources: readonly string[]; readonly metadata: Record<string, unknown>; readonly source?: { readonly type: "tool"; readonly messageID: string; readonly id: string }; effect: "allow" | "ask" | "deny"; message?: string } => ({
-      sessionID: "ses_test",
-      agent: "build",
-      action,
-      resources: ["*"],
-      metadata: {},
-      effect: "allow",
-      ...(id === undefined ? {} : { source: { type: "tool", messageID: "msg_guard", id } }),
-    })
     const direct = event("call_direct")
-    await harness.evaluate(direct)
+    await asking.evaluate(direct)
     assert.equal(direct.effect, "ask")
     assert.equal(direct.metadata["required"], true)
     assert.equal(direct.metadata["cost"], "price unknown")
     const inner = event("call_inner")
-    const release = harness.allowance.dispatch("call_inner", action)
-    await harness.evaluate(inner)
+    const release = asking.allowance.dispatch("call_inner", action)
+    await asking.evaluate(inner)
     assert.equal(inner.effect, "allow")
     const other = event("call_other")
-    await harness.evaluate(other)
+    await asking.evaluate(other)
     assert.equal(other.effect, "ask")
     assert.equal(other.metadata["required"], true)
     release()
     const after = event("call_inner")
-    await harness.evaluate(after)
+    await asking.evaluate(after)
     assert.equal(after.effect, "ask")
     assert.equal(after.metadata["required"], true)
-    const unknown = { sessionID: "ses_test", agent: "build", action: "tavily-work_tavily_delete_all", resources: ["*"], metadata: {}, effect: "allow" as const, source: { type: "tool" as const, messageID: "msg_guard", id: "call_inner" } }
-    await harness.evaluate(unknown)
-    assert.equal(unknown.effect, "ask", "an unknown raw tool requires a fresh confirmation")
   } finally {
-    await harness.dispose()
+    await asking.dispose()
   }
-  // Under read-only, a direct raw write is still denied.
+  // Under allow-by-default all, a direct raw write runs without a forced prompt.
+  const allowing = await registerHarness(paidRuntime(), { ...OPTIONS, access: "all" })
+  try {
+    const direct = event("call_direct_all")
+    await allowing.evaluate(direct)
+    assert.equal(direct.effect, "allow")
+    assert.notEqual(direct.metadata["required"], true)
+  } finally {
+    await allowing.dispose()
+  }
+  // Under read-only, a direct raw write is denied.
   const readonly = await registerHarness(paidRuntime(), { ...OPTIONS, access: "read-only" })
   try {
-    const blocked = { sessionID: "ses_test", agent: "build", action: "tavily-work_tavily_search", resources: ["*"], metadata: {}, effect: "allow" as "allow" | "ask" | "deny", source: { type: "tool" as const, messageID: "msg_guard", id: "call_direct" } }
+    const blocked = { sessionID: "ses_test", agent: "build", action, resources: ["*"], metadata: {}, effect: "allow" as "allow" | "ask" | "deny", source: { type: "tool" as const, messageID: "msg_guard", id: "call_direct" } }
     await readonly.evaluate(blocked)
     assert.equal(blocked.effect, "deny")
   } finally {
@@ -1363,7 +1376,7 @@ async function actFixture(options: { readonly tool?: ToolHost; readonly access?:
   const { publicKey, privateKey } = generateKeyPairSync("ed25519")
   const spent = new Set<string>()
   const now = 1_800_000_000
-  const installed = { package: packageName, version: "0.0.14", directory: process.cwd(), hash: manifestHash(manifest), manifest }
+  const installed = { package: packageName, version: "0.0.15", directory: process.cwd(), hash: manifestHash(manifest), manifest }
   const registration = await register(context, manifest, handlersFor(runtime), {
     ...(runtime.mcpAllowance === undefined ? {} : { mcpGuard: runtime.mcpAllowance }),
     grant: {
@@ -1533,23 +1546,37 @@ test("the manifest's aliases resolve for every action, so a commit's account is 
   )
 })
 
-test("an unknown vendor tool asks the person freshly every time even under allow-all rules", async () => {
-  for (const access of ["all", "ask-changes"] as const) {
+test("an unknown vendor tool follows the access level: ask-changes asks, read-only refuses, and all follows the rules", async () => {
+  const eventFor = (callId: string): GuardEvent => ({
+    sessionID: "example-session",
+    agent: "build",
+    action: "tavily-work_example_unknown_tool",
+    resources: ["*"],
+    metadata: {},
+    effect: "allow",
+    source: { type: "tool", messageID: "example-msg", id: callId },
+  })
+  for (const access of ["ask-changes", "all", "read-only"] as const) {
     const harness = await registerHarness(paidRuntime(), { ...OPTIONS, access })
     try {
-      for (const callId of ["example-call-1", "example-call-2"]) {
-        const event: GuardEvent = {
-          sessionID: "example-session",
-          agent: "build",
-          action: "tavily-work_example_unknown_tool",
-          resources: ["*"],
-          metadata: {},
-          effect: "allow",
-          source: { type: "tool", messageID: "example-msg", id: callId },
+      if (access === "read-only") {
+        for (const callId of ["example-call-1", "example-call-2"]) {
+          const event = eventFor(callId)
+          await harness.evaluate(event)
+          assert.equal(event.effect, "deny", `read-only ${callId} is refused`)
         }
+        continue
+      }
+      for (const callId of ["example-call-1", "example-call-2"]) {
+        const event = eventFor(callId)
         await harness.evaluate(event)
-        assert.equal(event.effect, "ask", `${access} ${callId} asks`)
-        assert.equal(event.metadata?.["required"], true, `${access} ${callId} requires a fresh answer`)
+        if (access === "ask-changes") {
+          assert.equal(event.effect, "ask", `${access} ${callId} asks`)
+          assert.equal(event.metadata?.["required"], true, `${access} ${callId} requires a fresh answer`)
+        } else {
+          assert.equal(event.effect, "allow", "allow-by-default lets the user's rules decide")
+          assert.equal(event.metadata?.["required"], undefined)
+        }
       }
     } finally {
       await harness.dispose()

@@ -25,13 +25,16 @@ list means OpenCode could not answer, so nothing is known.
 ## The Tavily tools are absent or refused
 
 Check that OpenCode is 2.6.7, that the plugin is installed, and that the alias's server is signed in. `status` and
-`probe` work as reads. Raw pass-through Tavily tools (`tavily_tavily_search` and the other provider tool names)
-ask every time even at `access: "all"`; a Tavily tool outside the five reviewed rows matches no rule
-and asks by default until a release reviews it.
+`probe` work as reads. Raw pass-through Tavily tools (`tavily_tavily_search` and the other provider tool names) follow
+the access level: allowed by default under `access: "all"`, asking with required metadata under `ask-changes`, and
+refused under `read-only`; a user OpenCode rule always applies. A Tavily tool outside the five reviewed rows matches no
+generated rule, so it asks under `ask-changes`, is refused under `read-only` and follows the user's rules under `all`
+until a release reviews it.
 
-The five paid `plan_*`/`commit_*` pairs work on plain OpenCode after the person's fresh confirmation
-(`metadata: { required: true, input }`, no saved answer). Direct calls to the five action-backed raw tools ask every
-time (and are refused under `read-only`); a planned commit shows more before the person decides and asks once in total.
+The five paid `plan_*`/`commit_*` pairs work on plain OpenCode through the contract's permission rules: allow-by-default
+under `all`, asking freshly under `ask-changes` (`metadata: { required: true, input }`, no saved answer), and refused
+under `read-only`. Direct calls to the five action-backed raw tools follow the same levels; a planned commit shows more
+before the person decides and runs its inner call once.
 
 ## A call is refused
 
@@ -39,7 +42,7 @@ time (and are refused under `read-only`); a planned commit shows more before the
 |---|---|
 | `ACCOUNT_REQUIRED` | a `plan_*` method was called with two aliases and no account: pass `account` |
 | `ACCOUNT_UNKNOWN` | a `plan_*` method, or `probe`, named an alias the plugin does not serve: use one the options declare |
-| `PERMISSION_DENIED` | the access level, a rule or a declined ask refuses the call: under `read-only` every commit and raw write is off |
+| `PERMISSION_DENIED` | the access level, a manifest `effect: "deny"`, a user rule or a declined ask refuses the call: under `read-only` every commit and raw write is off |
 | `INPUT_INVALID` | the tool's own schema was not met: Tavily's parameters are the contract; `include_usage: false` is refused because paid Extract, Map and Crawl request the credit usage report, and oversized research `files` exceed the 32,000-byte plan budget |
 | `PLAN_INVALID` | the `planId` is unknown, expired, belongs to another action or alias, or its reviewed input, cost, parties or summary changed: plan the call again |
 | `PLAN_USED` | the `planId` is in flight, already committed, or failed after starting: never retry it automatically; after an uncertain failure check usage and status before a new plan |
@@ -48,7 +51,7 @@ time (and are refused under `read-only`); a planned commit shows more before the
 | `HOST_UNTESTED` | legacy code; an untested OpenCode version now starts and `status` reports it as untested, and only a missing host API refuses |
 | `OPTIONS_INVALID` | an option is outside its schema: setup stopped before anything registered |
 
-Direct raw pass-through Tavily tools ask every time and take no `account` field. `ACCOUNT_REQUIRED` and
+Direct raw pass-through Tavily tools follow the access level and take no `account` field. `ACCOUNT_REQUIRED` and
 `ACCOUNT_UNKNOWN` come from `probe` and the five `plan_*` methods, which take an account; a `commit_*` method takes
 only `{ planId }`, and a commit that carries an `account` field is refused, because the plan already names the account.
 

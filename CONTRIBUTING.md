@@ -1,6 +1,6 @@
 # Contributing
 
-This repository is an OpenCode plugin on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) `0.0.0-beta.7`, with manifest version 2.
+This repository is an OpenCode plugin on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) `0.8.3`, with manifest version 2.
 The contract is
 [docs/reference/contract.md](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/contract.md),
 the bar for every plugin repository is
@@ -49,7 +49,7 @@ python3 -m venv .cache/docs-venv
 ## The contract pin
 
 `package.json` pins the contract to its release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1` (commit `ac7885054679c116c4df5633dfd6a258063fd324`), and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3` (commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`), and moves the pin with the contract's
 release. `package-lock.json` records the same URL over `git+https`, so a runner needs no SSH key. Never copy a contract
 module into this repository.
 
@@ -60,10 +60,12 @@ pull request says what changed, why, the contract section it implements, and the
 
 A new method starts in `package.json` `capabilities`, then its handler in `src/handlers/`, then its tests, then
 `npx plugin-kit docs`, then `npx plugin-kit check`. Every capability has tests, including its negative cases. The five
-reviewed raw pass-through tools ask every time on direct calls (and are refused under `read-only`); a tool outside the
-five matches no rule and asks by default until a release adds its row and operation to the reviewed expansion. A commit
-runs on plain OpenCode after the person's confirmation (`metadata: { required: true, input }`, no saved answer), asks
-once in total, and runs its own inner call once through `createMcpActionAllowance`. Every paid preview states a structured
+reviewed raw pass-through tools follow the access level (allow-by-default under `all`, ask under `ask-changes`, refused
+under `read-only`); a tool outside the five matches no generated rule, so it asks under `ask-changes`, is refused under
+`read-only` and follows the user's rules under `all` until a release adds its row and operation to the reviewed expansion.
+A commit runs on plain OpenCode through the contract's permission rules: allow-by-default under `all`, asking freshly
+under `ask-changes` (`metadata: { required: true, input }`, no saved answer), refused under `read-only`; it runs its own
+inner call once through `createMcpActionAllowance`. Every paid preview states a structured
 numeric `maxCredits` bound with unknown USD price and unverified credit-schedule provenance; never convert provider
 credits to dollars or fabricate a price URL or date. Extract, Map and Crawl always request usage; when Tavily returns a
 whole-number `usage.credits`, the commit returns it reconciled against `maxCredits` (`withinBound: false` when over

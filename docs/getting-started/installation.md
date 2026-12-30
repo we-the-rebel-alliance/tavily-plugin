@@ -10,10 +10,10 @@
 ## Install a release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.14
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.15
 ```
 
-`v0.0.14` is a beta release for OpenCode 2.6.7. A Git install does not update by itself: remove the exact tag you
+`v0.0.15` is a release for OpenCode 2.6.7. A Git install does not update by itself: remove the exact tag you
 installed and add the next one. Start a new OpenCode session after the install.
 
 The plugin is made for OpenCode `2.6.7`; another version still starts and `status` reports it as untested. Only a
@@ -41,8 +41,9 @@ Enter to sign in, or run `opencode mcp auth tavily-work`.
 Ask the agent to call `tools.tavily.status`. It reports the plugin and OpenCode versions, one entry for each alias with
 `ready`, `needs_sign_in` or `error`, and one next step. `tools.tavily.probe` confirms one alias and reports OpenCode's
 connection identity for it, without reading any web content. Direct calls to the five action-backed raw Tavily tools
-ask every time (and are refused under `read-only`); paid `plan_*`/`commit_*` calls work on plain OpenCode after
-confirmation. `plan_research` accepts optional small base64 `files`, listing their names and sizes first in the preview.
+follow the access level: allowed by default under `all`, asking under `ask-changes`, refused under `read-only`; paid
+`plan_*`/`commit_*` calls work on plain OpenCode through the same permission rules. `plan_research` accepts optional
+small base64 `files`, listing their names and sizes first in the preview.
 
 ## From a checkout
 

@@ -2,8 +2,9 @@
 
 ## What leaves the machine
 
-The plugin itself makes no network call. Direct calls to the five action-backed raw Tavily tools ask every time (and
-are refused under `read-only`). When a person commits one of the five bounded spend actions, OpenCode sends that one call
+The plugin itself makes no network call. Direct calls to the five action-backed raw Tavily tools follow the access
+level (allow-by-default under `all`, ask under `ask-changes`, refused under `read-only`). When a person commits one of
+the five bounded spend actions, OpenCode sends that one call
 to Tavily's hosted MCP server
 (`https://mcp.tavily.com/mcp/`) with the alias's OAuth token; the request body is what the plan needs, such as the
 query or the URL, and nothing else from the machine. `status` and `probe` read OpenCode's own MCP server list, a preview
@@ -37,11 +38,14 @@ data. Tavily's server may send its own instructions to the model; this build doe
 
 ## Spending
 
-Direct calls to Tavily's five action-backed raw provider tools ask every time with required metadata and `"price
-unknown"` cost (and are refused under `read-only`). Each of the five bounded `spend` actions runs in a `plan_*` and
-`commit_*` pair on plain OpenCode after the person's fresh confirmation (`metadata: { required: true, input }`, no saved
-answer). The plugin sets no local limit and cannot read the balance; it shows the exact numeric `maxCredits` bound before
-the person decides.
+Direct calls to Tavily's five action-backed raw provider tools follow the access level: allowed by default under
+`all`, asking under `ask-changes` with required metadata and `"price unknown"` cost, and refused under `read-only`; a
+user OpenCode `ask` or `deny` rule always applies. Each of the five bounded `spend` actions runs in a `plan_*` and
+`commit_*` pair on plain OpenCode through the contract's permission rules: allow-by-default under `all`, asking freshly
+under `ask-changes` with `metadata: { required: true, input }` and no saved answer, refused under `read-only`, with a
+user rule or manifest `effect: "deny"` always applying. Because `all` forces no prompt, show the preview and get the
+person's agreement before committing. The plugin sets no local limit and cannot read the balance; it shows the exact
+numeric `maxCredits` bound before the person decides.
 
 The preview writes nothing, calls neither Tavily nor its MCP server, and answers the exact call, the account it bills,
 what changes and a structured `cost` object: `kind: "provider-credits"`, `unit: "credits"`, a numeric `maxCredits`
@@ -51,9 +55,10 @@ to US dollars; no USD price per credit is recorded in this repository, and the c
 Tavily pricing URL or retrieval date. Treat that credit schedule as unverified and confirm it against Tavily's current
 pricing before live use. The commit takes only the `planId` the preview answered, recomputes and checks the reviewed
 call, cost, parties and summary against the stored plan, and only then spends the credits. Each commit method carries
-`effect: "ask"`, so it asks for permission even at `access: "all"`; `ask-changes` also asks, and `read-only` turns every
-commit off. That permission prompt is not a spending confirmation: show the preview's structured `maxCredits` bound
-first. `executionTimeoutMs` bounds the time, not the cost. The contract register consumes a commit's plan before its
+`effect: "ask"`; under `ask-changes` it asks once in total with required metadata, under `all` it runs without a forced
+prompt, under `read-only` it is refused, and a user rule always applies. Show the preview's structured `maxCredits` bound
+first: a permission prompt, when one occurs, is not itself a spending confirmation. `executionTimeoutMs` bounds the
+time, not the cost. The contract register consumes a commit's plan before its
 handler runs, so a refusal inside the commit guard stops the provider call after plan consumption.
 
 Paid Extract, Map and Crawl always request Tavily's credit usage report: `include_usage: true` is set in the exact call
@@ -73,7 +78,7 @@ read status and check Tavily usage for the account before planning a new call.
 Each preview and its result are kept in a local SQLite file, `opencode/plugin-data/tavily/execution.sqlite` in the
 person's data folder (`$XDG_DATA_HOME`, otherwise `~/.local/share`), readable only by that account. It holds the whole
 preview, with query text, URLs and attached file names and data and whatever the question shortens, and no sign-in token
-or key. A plan stays valid for 15 minutes, including after a restart, and committing it asks as always; a preview's
+or key. A plan stays valid for 15 minutes, including after a restart, and committing it follows the access rules; a preview's
 content is deleted when its commit ends, or at the next preview or start after its 15 minutes if nobody commits it; its
 ids and times and the answer of a successful commit stay for at least seven days, and a commit with an unknown outcome
 stays on record without the content, so nothing is sent twice.
@@ -92,12 +97,14 @@ price list, and the plugin never converts credits to dollars.
 
 ## Access and confirmation
 
-`access` is the ceiling, and the contract's `access` module turns it into OpenCode permission rules for every agent: a
-`read` runs at every level, any other class asks under `ask-changes` and is off under `read-only`. All five raw
-pass-through rows are `write` with `effect: "ask"`: a direct call asks every time with required metadata and `"price
-unknown"` cost (and is refused under `read-only`), and no `mcp:*` wildcard row is declared. The five action commits are
-`write` with `effect: "ask"`, and their previews are `read`; each action's `effects` is `["spend"]`. A commit asks once
-in total and runs its own inner call once through `createMcpActionAllowance`.
+`access` is the ceiling, and the contract's `access` module turns it into OpenCode permission rules for every agent:
+under `all` permissions are allow-by-default and every non-denied method runs without forcing a prompt, `ask-changes`
+asks before every mutating method with required metadata and no saved answer, `read-only` refuses every mutating method,
+and a manifest `effect: "deny"` or a user OpenCode rule always applies. All five raw pass-through rows are `write` with
+`effect: "ask"`; no `mcp:*` wildcard row is declared. The five action commits are `write` with `effect: "ask"`, and
+their previews are `read`; each action's `effects` is `["spend"]`. Under `ask-changes` a commit asks once in total and
+runs its own inner call once through `createMcpActionAllowance`; under `all` it runs without a forced prompt, so commit
+only after the person agrees to the preview.
 
 A commit takes only `{ planId }`. The register mints that id when the preview answers, keeps the preview's own output,
 resolves the account from the stored plan, and refuses a second commit of the same id by replaying the first answer

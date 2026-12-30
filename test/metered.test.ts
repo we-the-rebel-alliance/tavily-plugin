@@ -57,7 +57,7 @@ test("the reviewed expansion is exactly the five raw tools, unknown tools ask by
     const row = manifest.methods[`mcp:${tool}`]
     assert.ok(row !== undefined)
     assert.equal(row.class, "write", `${tool} keeps the write class`)
-    assert.equal(row.effect, "ask", `${tool} asks in the manifest while the raw-write hook denies a direct raw call`)
+    assert.equal(row.effect, "ask", `${tool} declares effect ask and follows the access level`)
     assert.deepEqual(row.operations, [tool])
     const suffix = tool.replace("tavily_", "")
     assert.equal(manifest.methods[`plan_${suffix}`]?.class, "read", `${tool} has a bounded read preview`)
@@ -68,18 +68,20 @@ test("the reviewed expansion is exactly the five raw tools, unknown tools ask by
   const aliases = ["work", "personal"]
   for (const level of ["all", "ask-changes", "read-only"] as const) {
     const rules = rulesFor(manifest, level, aliases)
+    const expected = level === "read-only" ? "deny" : level === "ask-changes" ? "ask" : "allow"
     for (const alias of aliases) {
       for (const tool of REVIEWED_TOOLS) {
-        assert.equal(evaluate(rules, rawAction(alias, tool), "*"), level === "read-only" ? "deny" : "ask", `${rawAction(alias, tool)} at ${level}`)
+        assert.equal(evaluate(rules, rawAction(alias, tool), "*"), expected, `${rawAction(alias, tool)} at ${level}`)
       }
       for (const unknown of ["tavily_delete_all", "tavily_admin", "tavily_new_tool"]) {
-        assert.equal(evaluate(rules, rawAction(alias, unknown), "*"), "ask", `${rawAction(alias, unknown)} asks by default`)
+        assert.equal(evaluate(rules, rawAction(alias, unknown), "*"), "ask", `${rawAction(alias, unknown)} has no generated rule and asks by default`)
       }
     }
   }
   const allRules = rulesFor(manifest, "all", aliases)
   assert.equal(evaluate(allRules, "tavily.plan_search", "*"), "allow", "previews stay read-only at access all")
-  assert.equal(evaluate(allRules, "tavily.commit_search", "*"), "ask", "paid commits require confirmation even at access all")
+  assert.equal(evaluate(allRules, "tavily.commit_search", "*"), "allow", "access all is allow-by-default for non-denied methods")
+  assert.equal(evaluate(rulesFor(manifest, "ask-changes", aliases), "tavily.commit_search", "*"), "ask", "ask-changes asks before a commit")
   assert.equal(evaluate(rulesFor(manifest, "read-only", aliases), "tavily.commit_search", "*"), "deny")
 })
 

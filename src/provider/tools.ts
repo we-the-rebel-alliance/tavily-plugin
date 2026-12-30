@@ -4,8 +4,9 @@
  * The vendor's server owns every tool, and OpenCode owns the sign-in: this module finds the tool OpenCode lists for the
  * alias's server (`tavily_tavily_search` for `default`, `tavily-work_tavily_search` for `work`) and runs it for one
  * confirmed plan commit with the calling session's own context, under a fresh inner call id dispatched to the
- * raw-write guard. A direct raw call asks every time (and is refused under `read-only`), while a commit asks once in
- * total and allows its own fresh inner call once. The plugin never sees a token and never calls Tavily itself.
+ * raw-write guard. A direct raw call follows the access level (allow-by-default under `all`, ask under `ask-changes`,
+ * refused under `read-only`), while a commit's own fresh inner call is allowed once through the allowance. The plugin
+ * never sees a token and never calls Tavily itself.
  *
  * A server that needs a sign-in, a tool the server does not list, and a refused or failed call are each a contract
  * refusal with one next step, and never a passed-through message from the vendor.
