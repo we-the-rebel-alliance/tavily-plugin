@@ -10,10 +10,12 @@
  * alias made.
  *
  * Every preview answers the contract's unknown-price cost shape `{ kind: "unknown", unit: "credits", limit, note }`
- * and never a zero-dollar placeholder. On stock OpenCode the register asks the person to confirm each commit with
- * `metadata: { required: true, input }` and no saved answer. The commit runs Tavily's own tool through the host's
- * executor under a fresh inner call id, so the vendor's server still performs the call and only the commit's own fresh
- * call is allowed through the raw-write guard. Every parameter the plan holds is revalidated in the commit and
+ * and never a zero-dollar placeholder. Both methods work through the contract's permission rules: under the default
+ * `access: "all"` permissions are allow-by-default, under `ask-changes` the register asks the person to confirm each
+ * commit with `metadata: { required: true, input }` and no saved answer, under `read-only` every commit is denied, and
+ * a user OpenCode rule or manifest `effect: "deny"` always applies. The commit runs Tavily's own tool through the
+ * host's executor under a fresh inner call id, so the vendor's server still performs the call and only the commit's
+ * own fresh call is allowed through the raw-write guard. Every parameter the plan holds is revalidated in the commit and
  * forwarded exactly, so a plan the register accepted can never make a call its own schema refuses. Tavily's answers
  * are untrusted data: a result is passed through untouched, and no answer text reaches a preview.
  *

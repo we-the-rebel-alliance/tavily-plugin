@@ -42,9 +42,10 @@ a server of your own.
 ## Picking an account
 
 `status` takes no account. Direct calls to the five action-backed raw Tavily tools (`tavily-work_tavily_search` and the
-other four) ask every time with required metadata and `"price unknown"` cost, and are refused under `read-only`. Prefer
-the bounded `plan_*`/`commit_*` pairs, which show more before the person decides, ask once in total, and run on plain
-OpenCode after confirmation.
+other four) follow the access level: allowed by default under `all`, asking with required metadata and `"price unknown"`
+cost under `ask-changes`, and refused under `read-only`; a user OpenCode rule always applies. Prefer the bounded
+`plan_*`/`commit_*` pairs, which show more before the person decides and run on plain OpenCode through the same
+permission rules.
 
 `probe` and each of the five `plan_*` methods take `account`: pass `account: "<alias>"` to read that alias's OpenCode
 connection or to preview a call whose credits it would spend. With two aliases and none,
@@ -108,11 +109,12 @@ answers for another: a wrong account fails verification without showing another 
 
 Tavily's five reviewed pass-through rows are declared per alias: `tavily-work_tavily_search` for `work`,
 `tavily-personal_tavily_search` for `personal`, and `tavily_tavily_search` for `default`. Every raw row declares
-`effect: "ask"`: a direct raw call asks every time (and is refused under `read-only`), while the bounded
-`plan_search`/`commit_search` and its four sibling pairs show more before the person decides, ask once in total, and run
-their own inner call once through `createMcpActionAllowance`. The derivation is the contract's `serverOf` and `toolAction`,
-and the access rules emit one rule per alias. A rule, grant or saved approval for one alias never reaches another alias's
-tool. No `mcp:*` wildcard row is declared; a Tavily tool outside the five reviewed rows matches no rule and asks by
-default until a release adds it.
+`effect: "ask"` and follows the access level: allowed by default under `all`, asking with required metadata and
+`"price unknown"` cost under `ask-changes`, and refused under `read-only`; a user OpenCode rule always applies. The
+bounded `plan_search`/`commit_search` and its four sibling pairs show more before the person decides and run their own
+inner call once through `createMcpActionAllowance`. The derivation is the contract's `serverOf` and `toolAction`, and
+the access rules emit one rule per alias. A rule, grant or saved approval for one alias never reaches another alias's
+tool. No `mcp:*` wildcard row is declared; a Tavily tool outside the five reviewed rows matches no generated rule, so it
+asks under `ask-changes`, is refused under `read-only` and follows the user's rules under `all` until a release adds it.
 
 There is no per-alias setting beyond the alias itself. A profile is an empty object, and a secret never goes in one.

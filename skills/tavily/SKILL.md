@@ -1,6 +1,6 @@
 ---
 name: tavily
-description: "Bounded Tavily web search, page reading, site maps, crawls and cited research: previewed with credit cost and committed after confirmation; direct raw tools ask every time. Not for the project's files."
+description: "Bounded Tavily web search, page reading, site maps, crawls and cited research: previewed with credit cost and committed with permission; permissions are allow-by-default under all. Not for the project's files."
 ---
 # Tavily
 
@@ -10,18 +10,24 @@ use it for the project's own files: read those with the file tools.
 
 Tavily's provider tools are `tavily_search`, `tavily_extract`, `tavily_map`, `tavily_crawl` and `tavily_research`.
 Prefer each tool's bounded `plan_*` and `commit_*` action: it shows the exact call, parameters and credit bound before
-the person decides, asks once in total, and runs its own inner call once. Direct raw pass-through calls ask every time
-with required metadata and `"price unknown"` cost, and are refused under `read-only`.
+the person decides and runs its own inner call once. Permissions are allow-by-default under `access: "all"`, so under
+`all` commit only after the person agrees; `ask-changes` asks before every mutating call with required metadata,
+`read-only` refuses every mutating call, and a user OpenCode `ask` or `deny` rule or `effect: "deny"` always applies.
+Direct raw pass-through calls follow the same levels: allowed by default under `all`, ask with `"price unknown"` cost
+under `ask-changes`, refused under `read-only`; prefer the bounded actions.
 
 ## Paid route availability
 
-On stock OpenCode, every `plan_*` and `commit_*` call works through the contract's permission ask and plugin-local
+On stock OpenCode, every `plan_*` and `commit_*` call works through the contract's permission rules and plugin-local
 journal. Each preview answers the contract's unknown-price cost shape `{ kind: "unknown", unit: "credits", limit, note }`
 and never a zero-dollar placeholder; the output's `credit_cost` also carries the numeric `maxCredits` bound and its
-unknown USD price and unverified credit schedule. Every commit asks freshly with `metadata: { required: true, input }`
-and no saved answer, even under `access: "all"`, and runs Tavily's tool once through its fresh inner call. Direct raw
-tools ask every time (and are refused under `read-only`); prefer the bounded actions. OpenCode's own `webfetch` reads
-one known URL without Tavily; its `websearch` tool is OpenCode's, not this plugin's.
+unknown USD price and unverified credit schedule. Under the default `access: "all"` every non-denied method runs without
+forcing a prompt, so show the preview and get the person's agreement before calling `commit_*`. Under
+`access: "ask-changes"` every mutating call asks freshly with `metadata: { required: true, input }` and no saved answer;
+under `read-only` every mutating call is refused; a user OpenCode rule or manifest `effect: "deny"` still applies. A
+commit runs Tavily's tool once through its fresh inner call. Direct raw tools follow the same levels; prefer the bounded
+actions. OpenCode's own `webfetch` reads one known URL without Tavily; its `websearch` tool is OpenCode's, not this
+plugin's.
 
 ## Preview, then commit
 
@@ -48,8 +54,9 @@ Map and Crawl always send `include_usage: true`; leave `include_usage` out or pa
 `hostSettlement: "not-claimed"`. When a result omits `usage.credits` or returns an unusable value, the commit returns the
 result without `usage`. A plan belongs to one alias and lives for fifteen
 minutes; plan a fresh call rather than reuse an id. A planId is single use: a repeated commit returns the first result,
-or `PLAN_USED` after an uncertain failure, and never runs the tool again. Every commit carries `effect: "ask"` and
-asks freshly with required metadata and no saved answer.
+or `PLAN_USED` after an uncertain failure, and never runs the tool again. Under `access: "ask-changes"` a commit asks
+freshly with required metadata and no saved answer; under `access: "all"` it runs without a forced prompt, so commit
+only after the person agrees to the preview; under `read-only` it is refused.
 
 ## Which account
 
@@ -60,7 +67,7 @@ result, plan or permission to another alias: each server has its own sign-in.
 
 ## Choose the cheapest path
 
-These describe the paid operations the bounded route supports; direct raw tools ask every time.
+These describe the paid operations the bounded route supports; direct raw tools follow the access level.
 
 1. **A URL you already have:** `webfetch` it. Use `plan_extract` and `commit_extract` when `webfetch` fails
    (script-heavy pages, PDFs; `extract_depth: "advanced"` for protected sites), for several URLs at once, or with

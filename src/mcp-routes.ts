@@ -1,10 +1,11 @@
 /**
  * Routes for Tavily's action-backed pass-through MCP tools.
  *
- * Each raw Tavily tool that backs a declared action is mapped to that action, so the shared MCP guard asks every time on
- * a direct raw call (and refuses under `read-only`). A commit's own fresh inner call is allowed through
- * `McpActionAllowance.dispatch` while the commit is in flight so a commit asks once in total. The allowance takes full
- * per-alias action keys because Tavily's raw tool names start with the plugin name, beside the `default` alias's server name.
+ * Each raw Tavily tool that backs a declared action is mapped to that action, so the shared MCP guard follows the
+ * access level on a direct raw call: allow-by-default under `all`, ask with required metadata under `ask-changes`, and
+ * refused under `read-only`, with a user OpenCode rule always applying. A commit's own fresh inner call is allowed
+ * through `McpActionAllowance.dispatch` while the commit is in flight. The allowance takes full per-alias action keys
+ * because Tavily's raw tool names start with the plugin name, beside the `default` alias's server name.
  */
 import { toolAction } from "@we-the-rebel-alliance/plugin-contract/access"
 import { accountName } from "@we-the-rebel-alliance/plugin-contract/accounts"

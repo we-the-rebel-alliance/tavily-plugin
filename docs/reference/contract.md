@@ -8,8 +8,9 @@ asks every repository to state the same five lines; this page is the full versio
   and crawl sites, and write cited research with a Tavily plan. Tavily's hosted MCP server owns the five provider tools
   and the sign-in; the plugin adds one MCP server per account alias, the `status` and `probe` reads, bounded
   preview-then-commit spend actions over every paid call, and the access rules. Direct calls to the five action-backed
-  raw tools ask every time (and are refused under `read-only`); a planned commit shows more before the person decides,
-  asks once in total, and runs on plain OpenCode after confirmation. Every committed paid call spends Tavily credits; the
+  raw tools follow the access level (allow-by-default under `all`, ask under `ask-changes`, refused under `read-only`); a
+  planned commit shows more before the person decides and runs on plain OpenCode through the same permission rules. Every
+  committed paid call spends Tavily credits; the
   preview exposes a structured numeric `maxCredits` bound with an unknown USD price and an unverified credit schedule,
   the plugin sets no local spending limit, credits are never converted to dollars, and when Tavily returns
   `usage.credits`, the commit returns it reconciled with the bound (`withinBound: false` when over bound) without
@@ -23,17 +24,17 @@ asks every repository to state the same five lines; this page is the full versio
 
 - **Publishes:** a GitHub Release for each version tag, holding:
 
-  - the packed plugin tarball, whose manifest `capabilities.version` is 2 and which is built on `@we-the-rebel-alliance/plugin-contract` `0.0.0-beta.7`;
-  - `conformance.json`, the `@we-the-rebel-alliance/plugin-contract` `0.0.0-beta.7` conformance report;
+  - the packed plugin tarball, whose manifest `capabilities.version` is 2 and which is built on `@we-the-rebel-alliance/plugin-contract` `0.8.3`;
+  - `conformance.json`, the `@we-the-rebel-alliance/plugin-contract` `0.8.3` conformance report;
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins its tag, for example
-  `github:we-the-rebel-alliance/tavily-plugin#v0.0.14`. The docs site is published separately to GitHub Pages from
+  `github:we-the-rebel-alliance/tavily-plugin#v0.0.15`. The docs site is published separately to GitHub Pages from
   `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
 
-  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) `v0.8.1`, pinned at commit `ac7885054679c116c4df5633dfd6a258063fd324` (in `package.json` and `package-lock.json`). It is a development
+  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) `v0.8.3`, pinned at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec` (in `package.json` and `package-lock.json`). It is a development
     dependency; the contract modules the plugin uses are bundled into `dist/index.js`.
   - OpenCode's `@opencode/plugin` 2.6.7 host API, pinned exactly in `devDependencies`; the plugin is made
     for OpenCode 2.6.7, and `status` reports any other version as untested.

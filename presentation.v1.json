@@ -25,7 +25,7 @@
   ],
   "connection": {
     "accountLabel": "Tavily account",
-    "instructions": "Choose the Tavily account to use for searches, page extraction and research. Each committed paid call uses credits from that account; direct raw tool calls ask every time and are refused under read-only.",
+    "instructions": "Choose the Tavily account to use for searches, page extraction and research. Each committed paid call uses credits from that account; under all, direct raw tool calls are allowed by default, while ask-changes asks before them and read-only refuses them.",
     "scopeDescriptions": {
       "openid": "Confirms your Tavily account identity for the MCP sign-in.",
       "offline_access": "Lets OpenCode refresh this sign-in when the access token expires, without asking you again."

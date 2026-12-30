@@ -16,7 +16,7 @@ test("the package and the manifest share one name and version", () => {
   assert.equal(packageName, "@we-the-rebel-alliance/tavily-plugin")
   assert.equal(manifest.plugin.name, "tavily")
   assert.equal(packageName, `@we-the-rebel-alliance/${manifest.plugin.name}-plugin`)
-  assert.equal(version, "0.0.14")
+  assert.equal(version, "0.0.15")
   assert.equal(checkManifest(manifest).ok, true)
   assert.match(manifestHash(manifest), /^sha256:[0-9a-f]{64}$/)
 })
@@ -84,13 +84,13 @@ test("every callable is classified, including the pass-through tools", () => {
     assert.deepEqual(item(`plan_${name}`), { class: "read", accounts: "optional", plans: true })
     // A commit takes only { planId }: the register resolves its account from the stored plan, so it declares none.
     assert.deepEqual(item(`commit_${name}`), { class: "write", accounts: "none", operations: [tool], commits: `plan_${name}`, effect: "ask" })
-    assert.equal(item(`commit_${name}`).effect, "ask", `${name} commit asks for explicit confirmation even at access all`)
+    assert.equal(item(`commit_${name}`).effect, "ask", `${name} commit declares effect ask under the contract permission rules`)
   }
   for (const tool of TOOLS) {
     assert.deepEqual(item(`mcp:${tool}`), { class: "write", accounts: "optional", operations: [tool], effect: "ask" })
   }
   assert.equal(manifest.methods["mcp:*"], undefined)
-  for (const tool of TOOLS) assert.equal(item(`mcp:${tool}`).effect, "ask", "action-backed raw tools ask in the manifest while the raw-write hook denies a direct call")
+  for (const tool of TOOLS) assert.equal(item(`mcp:${tool}`).effect, "ask", "action-backed raw rows declare effect ask and follow the access level")
   for (const entry of Object.values(manifest.methods)) assert.equal(entry.pinned, undefined)
 })
 
