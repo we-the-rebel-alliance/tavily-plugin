@@ -465,11 +465,11 @@
     }
   ],
   "grants": {
-    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA2qxoTD+wNvxHy0NpcWvJj3gl5dso1Mm6A44iMlA6GeY=\n-----END PUBLIC KEY-----\n",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAKHKB+lp9oWcGOEtK9nr4xvB8RSO0pLgYeNTib6iuNTU=\n-----END PUBLIC KEY-----\n",
     "cases": [
       {
         "name": "valid",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpkNzUzMmU1ZmVjZmFmOTM4YzhjODE4MDc5ODM4NWU1YTE0ZTU1ZjdhOWNkNmU1NGEzMDU5ZWY0YjFmOWQ3NzM1IiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.93zVbSDF7k8nYSULoZmikd79rAVi62gJEDSIYSu5w4ApSS1Uu6dirrEp_TSzgnes2OSiAgd3kmS5ThxqtA2eCA",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjoxMDc3NmY4MGQ1NDkzOTM0OWVmM2Q5ZDEyOWE4NDEwMGM0MWU5MzVhOTQ1NGU4MDgxZGVmNTYzNDE5MGFkOGVhIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.0-ZMbEFUXzKUkzl5SvvspbPE7z6CNRPCFvQMx86WwEKSaVyM2oyomWJE4diMjCElvW7IEOAckDqyTXRk6hYdBw",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -485,7 +485,7 @@
           "capability": "commit_search",
           "account": "work",
           "scope": {},
-          "manifest": "sha256:d7532e5fecfaf938c8c8180798385e5a14e55f7a9cd6e54a3059ef4b1f9d7735",
+          "manifest": "sha256:10776f80d54939349ef3d9d129a84100c41e935a9454e8081def5634190ad8ea",
           "now": 1800000000
         },
         "store": {
@@ -497,7 +497,7 @@
       },
       {
         "name": "wrong audience",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL290aGVyLXBsdWdpbiIsImNvbnN1bWVyIjoiY29uc3VtZXI6Zml4dHVyZSIsImNhcGFiaWxpdHkiOiJjb21taXRfc2VhcmNoIiwiYWNjb3VudCI6IndvcmsiLCJzY29wZSI6e30sImFjdCI6InRhdmlseS5zZWFyY2giLCJkaWdlc3QiOiJzaGEyNTY6YzJlZDYyNGY5MGNiOTEzMjkxZGYwOTFlNGE4ZmMyMGMzNjY3Y2Y4OGZiOGQyY2Q1NmY2NmU5ZmJiMGU3MDE3ZiIsIm1hbmlmZXN0Ijoic2hhMjU2OmQ3NTMyZTVmZWNmYWY5MzhjOGM4MTgwNzk4Mzg1ZTVhMTRlNTVmN2E5Y2Q2ZTU0YTMwNTllZjRiMWY5ZDc3MzUiLCJpYXQiOjE3OTk5OTk5OTUsImV4cCI6MTgwMDAwMDA1NSwianRpIjoidGF2aWx5X3dyb25nX2F1ZF8xIiwiY2ZtIjp0cnVlfQ.Z7Zs_SVeLbM1b0Bfa7VZYgaez_monCZG6TJ1rgSqQsFiFqffMj-CU7HYX2urLqSC_oxwT7ckNUYfCAfMr4jxAQ",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL290aGVyLXBsdWdpbiIsImNvbnN1bWVyIjoiY29uc3VtZXI6Zml4dHVyZSIsImNhcGFiaWxpdHkiOiJjb21taXRfc2VhcmNoIiwiYWNjb3VudCI6IndvcmsiLCJzY29wZSI6e30sImFjdCI6InRhdmlseS5zZWFyY2giLCJkaWdlc3QiOiJzaGEyNTY6YzJlZDYyNGY5MGNiOTEzMjkxZGYwOTFlNGE4ZmMyMGMzNjY3Y2Y4OGZiOGQyY2Q1NmY2NmU5ZmJiMGU3MDE3ZiIsIm1hbmlmZXN0Ijoic2hhMjU2OjEwNzc2ZjgwZDU0OTM5MzQ5ZWYzZDlkMTI5YTg0MTAwYzQxZTkzNWE5NDU0ZTgwODFkZWY1NjM0MTkwYWQ4ZWEiLCJpYXQiOjE3OTk5OTk5OTUsImV4cCI6MTgwMDAwMDA1NSwianRpIjoidGF2aWx5X3dyb25nX2F1ZF8xIiwiY2ZtIjp0cnVlfQ.DL9t5ECw8eFX85kqVG_8FnHAoxIjdUorG9krqeKZaiCykIxhH_y9defFYogyF-d6Jx3y_Bq3fGu8pCW-IhEQAQ",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -513,7 +513,7 @@
           "capability": "commit_search",
           "account": "work",
           "scope": {},
-          "manifest": "sha256:d7532e5fecfaf938c8c8180798385e5a14e55f7a9cd6e54a3059ef4b1f9d7735",
+          "manifest": "sha256:10776f80d54939349ef3d9d129a84100c41e935a9454e8081def5634190ad8ea",
           "now": 1800000000
         },
         "store": {
@@ -526,7 +526,7 @@
       },
       {
         "name": "replayed",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpkNzUzMmU1ZmVjZmFmOTM4YzhjODE4MDc5ODM4NWU1YTE0ZTU1ZjdhOWNkNmU1NGEzMDU5ZWY0YjFmOWQ3NzM1IiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.93zVbSDF7k8nYSULoZmikd79rAVi62gJEDSIYSu5w4ApSS1Uu6dirrEp_TSzgnes2OSiAgd3kmS5ThxqtA2eCA",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjoxMDc3NmY4MGQ1NDkzOTM0OWVmM2Q5ZDEyOWE4NDEwMGM0MWU5MzVhOTQ1NGU4MDgxZGVmNTYzNDE5MGFkOGVhIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV92YWxpZF8xIiwiY2ZtIjp0cnVlfQ.0-ZMbEFUXzKUkzl5SvvspbPE7z6CNRPCFvQMx86WwEKSaVyM2oyomWJE4diMjCElvW7IEOAckDqyTXRk6hYdBw",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -542,7 +542,7 @@
           "capability": "commit_search",
           "account": "work",
           "scope": {},
-          "manifest": "sha256:d7532e5fecfaf938c8c8180798385e5a14e55f7a9cd6e54a3059ef4b1f9d7735",
+          "manifest": "sha256:10776f80d54939349ef3d9d129a84100c41e935a9454e8081def5634190ad8ea",
           "now": 1800000000
         },
         "store": {
@@ -557,7 +557,7 @@
       },
       {
         "name": "expired",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjpkNzUzMmU1ZmVjZmFmOTM4YzhjODE4MDc5ODM4NWU1YTE0ZTU1ZjdhOWNkNmU1NGEzMDU5ZWY0YjFmOWQ3NzM1IiwiaWF0IjoxNzk5OTk5MDAwLCJleHAiOjE3OTk5OTkwNjAsImp0aSI6InRhdmlseV9leHBpcmVkXzEiLCJjZm0iOnRydWV9.otDrxTMQxXxzStTL4U3e3GGhuV6bs75qntaMWRFfSbOMnrMZy7pg_Ar8bqBfRzfUaHnPIt9W8lyRGUIVLGDpBw",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmMyZWQ2MjRmOTBjYjkxMzI5MWRmMDkxZTRhOGZjMjBjMzY2N2NmODhmYjhkMmNkNTZmNjZlOWZiYjBlNzAxN2YiLCJtYW5pZmVzdCI6InNoYTI1NjoxMDc3NmY4MGQ1NDkzOTM0OWVmM2Q5ZDEyOWE4NDEwMGM0MWU5MzVhOTQ1NGU4MDgxZGVmNTYzNDE5MGFkOGVhIiwiaWF0IjoxNzk5OTk5MDAwLCJleHAiOjE3OTk5OTkwNjAsImp0aSI6InRhdmlseV9leHBpcmVkXzEiLCJjZm0iOnRydWV9.dQYYQzjDSDTU-A0bJHn0eWpOiqYbptL7dqcZQGHsWlLzJ8XHxyNr4_dh4rn30boiGhnBmHVwMbN-3VsY-b3QCw",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -573,7 +573,7 @@
           "capability": "commit_search",
           "account": "work",
           "scope": {},
-          "manifest": "sha256:d7532e5fecfaf938c8c8180798385e5a14e55f7a9cd6e54a3059ef4b1f9d7735",
+          "manifest": "sha256:10776f80d54939349ef3d9d129a84100c41e935a9454e8081def5634190ad8ea",
           "now": 1800000000
         },
         "store": {
@@ -586,7 +586,7 @@
       },
       {
         "name": "digest mismatch",
-        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmVkMDIxZDdkNWJlMWNkMzM5MTVmODMzNTU3YmI3MzQ2MDBiZmI0MDczN2U4NWQ2MTYyZjY3YzM2ZDlkMTcxNjMiLCJtYW5pZmVzdCI6InNoYTI1NjpkNzUzMmU1ZmVjZmFmOTM4YzhjODE4MDc5ODM4NWU1YTE0ZTU1ZjdhOWNkNmU1NGEzMDU5ZWY0YjFmOWQ3NzM1IiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV9kaWdlc3RfMSIsImNmbSI6dHJ1ZX0.mgwm7Au4k6O2iTCJO8wpzpf4s1h2QDeeZ0Lo4mLTY-YLk5kTmZY5ZLCFqdcvmriOI2W6-02Mv9OYX0DwNIsHAQ",
+        "token": "eyJhbGciOiJFZDI1NTE5Iiwia2lkIjoiaG9zdF8yMDI2XzEyIiwidHlwIjoicGx1Z2luLWNvbnRyYWN0LWFjdCtqd3QifQ.eyJhdWQiOiJAd2UtdGhlLXJlYmVsLWFsbGlhbmNlL3RhdmlseS1wbHVnaW4iLCJjb25zdW1lciI6ImNvbnN1bWVyOmZpeHR1cmUiLCJjYXBhYmlsaXR5IjoiY29tbWl0X3NlYXJjaCIsImFjY291bnQiOiJ3b3JrIiwic2NvcGUiOnt9LCJhY3QiOiJ0YXZpbHkuc2VhcmNoIiwiZGlnZXN0Ijoic2hhMjU2OmVkMDIxZDdkNWJlMWNkMzM5MTVmODMzNTU3YmI3MzQ2MDBiZmI0MDczN2U4NWQ2MTYyZjY3YzM2ZDlkMTcxNjMiLCJtYW5pZmVzdCI6InNoYTI1NjoxMDc3NmY4MGQ1NDkzOTM0OWVmM2Q5ZDEyOWE4NDEwMGM0MWU5MzVhOTQ1NGU4MDgxZGVmNTYzNDE5MGFkOGVhIiwiaWF0IjoxNzk5OTk5OTk1LCJleHAiOjE4MDAwMDAwNTUsImp0aSI6InRhdmlseV9kaWdlc3RfMSIsImNmbSI6dHJ1ZX0.DAmnJu389MKDfj2RxLpBSqLolrk8Jce93qdg1waS0JjZ7WEOnI4DFQSG_DiJiNDvhOJ8IApVCT2YdTu71Y4NBg",
         "input": {
           "query": "OpenCode plugin contract",
           "max_results": 5,
@@ -602,7 +602,7 @@
           "capability": "commit_search",
           "account": "work",
           "scope": {},
-          "manifest": "sha256:d7532e5fecfaf938c8c8180798385e5a14e55f7a9cd6e54a3059ef4b1f9d7735",
+          "manifest": "sha256:10776f80d54939349ef3d9d129a84100c41e935a9454e8081def5634190ad8ea",
           "now": 1800000000
         },
         "store": {
@@ -647,7 +647,7 @@
     "emitted": [],
     "status": {
       "name": "tavily",
-      "version": "0.0.15",
+      "version": "0.0.16",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",

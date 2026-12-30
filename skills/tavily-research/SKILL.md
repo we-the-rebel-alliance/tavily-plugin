@@ -5,12 +5,13 @@ description: "A bounded Tavily Research task: a cited multi-source report previe
 # Tavily Research
 
 Use `plan_research` and then `commit_research` for a cited, multi-source web report. Direct calls to `tavily_research`
-follow the access level: allow-by-default under `all`, ask with required metadata and `"price unknown"` cost under
-`ask-changes`, and refused under `read-only`; a user OpenCode rule always applies. The bounded action shows more before
-the person decides. On stock OpenCode, `plan_research` answers the contract's unknown-price cost shape
-`{ kind: "unknown", unit: "credits", limit, note }` and never a zero-dollar placeholder; under `ask-changes`
-`commit_research` asks freshly with `metadata: { required: true, input }` and no saved answer, while under `all` it runs
-without a forced prompt so start only after the person agrees.
+follow the access level: allow-by-default under `options.access: "all"`, prompt with required metadata and
+`"price unknown"` cost under `ask-changes`, and denied under `read-only`; an explicit user OpenCode rule always applies.
+The bounded action previews its Tavily credits before commit and shows more before the person decides. On stock OpenCode,
+`plan_research` answers the contract's unknown-price cost shape `{ kind: "unknown", unit: "credits", limit, note }` and
+never a zero-dollar placeholder; under `ask-changes` `commit_research` prompts freshly with
+`metadata: { required: true, input }` and no saved answer, while under `all` it runs without a forced prompt so start
+only after the person agrees.
 
 A research task takes several minutes, shows no progress until it ends, and has a preview `maxCredits` bound of 110
 for `mini` and 250 for `pro` or `auto`. These credit rates are unverified: this repository records no Tavily pricing
@@ -53,9 +54,9 @@ preview so the person sees what leaves the machine. Larger attachments that exce
 carries the numeric `maxCredits` bound, an unknown USD `price` and an unverified credit `schedule`. Show the person the
 preview and its `maxCredits` bound, then call `commit_research` with only that `planId`. A plan belongs to one alias
 and lives for fifteen minutes; its account is resolved from the plan. A commit recomputes and verifies every reviewed
-field under the contract's permission rules: under `ask-changes` it asks freshly with required metadata and no saved
-answer, under `all` it runs without a forced prompt, under `read-only` it is refused, and a user OpenCode rule always
-applies. It returns any provider-reported `usage.credits` reconciled with `maxCredits` (`withinBound` records whether it
+field under the contract's permission rules: under `ask-changes` it prompts freshly with required metadata and no
+saved answer, under `all` it runs without a forced prompt, under `read-only` it is denied, and an explicit user OpenCode
+rule always applies. It returns any provider-reported `usage.credits` reconciled with `maxCredits` (`withinBound` records whether it
 stayed within the bound), marked `hostSettlement: "not-claimed"`. When Tavily omits `usage.credits` or returns an unusable value, the
 report is returned without `usage`. A second commit of the same planId returns the first
 result or `PLAN_USED` after an uncertain failure, never a second billed call.

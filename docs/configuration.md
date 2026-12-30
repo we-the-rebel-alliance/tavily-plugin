@@ -6,7 +6,7 @@ Every option is set in the plugin's entry in `opencode.json`. The table below is
 <!-- generated:configuration -->
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: all runs every non-denied method without forcing a prompt, ask-changes asks before a mutating method, read-only turns every mutating method off; a method's effect deny always refuses. |
+| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: all runs every non-denied method without forcing a prompt, ask-changes prompts every mutating call, read-only denies every mutating call; a method's effect deny always refuses. |
 | `accounts` | object | none | One profile per account alias. Optionally configure per-alias oauth redirect overrides; no secret goes in a profile. |
 | `oauth` | object | none | Default OAuth redirect overrides for remote or hosted OpenCode instances. |
 | `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on any OpenCode version; status reports versions other than 2.6.7 as untested. |
@@ -25,7 +25,7 @@ Open `/mcps`, choose `tavily` and sign in, or run `opencode mcp auth tavily`.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.15",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.16",
       "options": {
         "access": "ask-changes",
         "accounts": {
@@ -42,14 +42,15 @@ Open `/mcps`, choose `tavily` and sign in, or run `opencode mcp auth tavily`.
 ```
 
 - **`access`** is the ceiling: under `all` permissions are allow-by-default and every non-denied method runs without
-  forcing a prompt; `ask-changes` asks before every mutating method with required metadata and no saved answer;
-  `read-only` refuses every mutating method; a manifest `effect: "deny"` and a user OpenCode rule always apply. Raw
-  pass-through Tavily tools are `write` with `effect: "ask"`: under `ask-changes` a direct call asks with required
-  metadata and `"price unknown"` cost, under `read-only` it is refused, and under `all` it follows the person's rules.
-  The five action commits are `write` with `effect: "ask"` and their `plan_*` previews are reads; show the preview and
-  agree before committing, because under `all` no prompt is forced. No `mcp:*` wildcard row is declared; a tool outside
-  the five reviewed rows matches no generated rule, so it asks under `ask-changes`, is refused under `read-only` and
-  follows the user's rules under `all`. A rule the person or an app adds later still wins for one tool.
+  forcing a prompt; `ask-changes` prompts every mutating call with required metadata and no saved answer; `read-only`
+  denies every mutating call; a manifest `effect: "deny"` and an explicit user OpenCode rule always apply. Raw
+  pass-through Tavily tools are `write` and follow the same access level: under `ask-changes` a direct call prompts with
+  required metadata and `"price unknown"` cost, under `read-only` it is denied, and under `all` it follows the person's
+  rules. The five action commits are `write` beside their `read` `plan_*` previews; show the preview and agree before
+  committing, because under `all` no prompt is forced and every paid action previews its Tavily credits before commit.
+  No `mcp:*` wildcard row is declared; a tool outside the five reviewed rows matches no generated rule, so it prompts
+  under `ask-changes`, is denied under `read-only` and follows the user's rules under `all`. A rule the person or an
+  app adds later still wins for one tool.
   `status` does not repeat the level; `status.unguardedAgents` and `nextStep` report an agent whose generated rules are
   missing.
 - **`accounts`** is one profile per alias. Each alias gets its own MCP server (`tavily-work`, `tavily-personal`) and its

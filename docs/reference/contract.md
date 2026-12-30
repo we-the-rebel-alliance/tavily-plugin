@@ -8,7 +8,7 @@ asks every repository to state the same five lines; this page is the full versio
   and crawl sites, and write cited research with a Tavily plan. Tavily's hosted MCP server owns the five provider tools
   and the sign-in; the plugin adds one MCP server per account alias, the `status` and `probe` reads, bounded
   preview-then-commit spend actions over every paid call, and the access rules. Direct calls to the five action-backed
-  raw tools follow the access level (allow-by-default under `all`, ask under `ask-changes`, refused under `read-only`); a
+  raw tools follow the access level (allow-by-default under `all`, prompt under `ask-changes`, denied under `read-only`); a
   planned commit shows more before the person decides and runs on plain OpenCode through the same permission rules. Every
   committed paid call spends Tavily credits; the
   preview exposes a structured numeric `maxCredits` bound with an unknown USD price and an unverified credit schedule,
@@ -29,7 +29,7 @@ asks every repository to state the same five lines; this page is the full versio
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins its tag, for example
-  `github:we-the-rebel-alliance/tavily-plugin#v0.0.15`. The docs site is published separately to GitHub Pages from
+  `github:we-the-rebel-alliance/tavily-plugin#v0.0.16`. The docs site is published separately to GitHub Pages from
   `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:

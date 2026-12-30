@@ -13,7 +13,7 @@ claiming a verified Tavily grant.
 
 Direct calls to the five action-backed raw Tavily tools (`tavily_tavily_search` and the other provider tool names)
 follow the access level: allowed by default under `all`, asking with required metadata and `"price unknown"` cost
-under `ask-changes`, and refused under `read-only`; a user OpenCode rule always applies. The five bounded
+under `ask-changes`, and denied under `read-only`; an explicit user OpenCode rule always applies. The five bounded
 `plan_*`/`commit_*` actions show more before the person decides and run on plain OpenCode through the same permission
 rules. `status`, `accounts_list`, `probe` and OpenCode's free `webfetch` spend nothing.
 
@@ -47,7 +47,7 @@ fields are refused with `INPUT_INVALID`.
 `probe` and every `plan_*` method take `account`; with one alias it may be omitted, with several an omitted account is
 `ACCOUNT_REQUIRED`, and an unknown alias is `ACCOUNT_UNKNOWN`. A `commit_*` method takes only the `planId` its preview
 answered and resolves its account from the stored plan. `status` takes no account. Raw pass-through tool names carry
-the alias and follow the access level: allowed by default under `all`, asking under `ask-changes`, refused under
+the alias and follow the access level: allowed by default under `all`, prompting under `ask-changes`, denied under
 `read-only`.
 
 ## 5. Several accounts
@@ -59,7 +59,7 @@ setting:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.15",
+      "package": "github:we-the-rebel-alliance/tavily-plugin#v0.0.16",
       "options": {
         "accounts": { "work": {}, "personal": {} }
       }

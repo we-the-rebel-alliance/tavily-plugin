@@ -10,21 +10,24 @@ use it for the project's own files: read those with the file tools.
 
 Tavily's provider tools are `tavily_search`, `tavily_extract`, `tavily_map`, `tavily_crawl` and `tavily_research`.
 Prefer each tool's bounded `plan_*` and `commit_*` action: it shows the exact call, parameters and credit bound before
-the person decides and runs its own inner call once. Permissions are allow-by-default under `access: "all"`, so under
-`all` commit only after the person agrees; `ask-changes` asks before every mutating call with required metadata,
-`read-only` refuses every mutating call, and a user OpenCode `ask` or `deny` rule or `effect: "deny"` always applies.
-Direct raw pass-through calls follow the same levels: allowed by default under `all`, ask with `"price unknown"` cost
-under `ask-changes`, refused under `read-only`; prefer the bounded actions.
+the person decides and runs its own inner call once. Permissions are allow-by-default under `options.access: "all"`, so
+under `all` commit only after the person agrees; `ask-changes` prompts every mutating call with required metadata,
+`read-only` denies every mutating call, and an explicit user OpenCode `ask` or `deny` rule or manifest `effect: "deny"`
+always applies. Every paid action previews its Tavily credits before commit.
+Direct raw pass-through calls follow the same levels: allowed by default under `all`, prompt with `"price unknown"` cost
+under `ask-changes`, denied under `read-only`; prefer the bounded actions.
 
 ## Paid route availability
 
 On stock OpenCode, every `plan_*` and `commit_*` call works through the contract's permission rules and plugin-local
-journal. Each preview answers the contract's unknown-price cost shape `{ kind: "unknown", unit: "credits", limit, note }`
-and never a zero-dollar placeholder; the output's `credit_cost` also carries the numeric `maxCredits` bound and its
-unknown USD price and unverified credit schedule. Under the default `access: "all"` every non-denied method runs without
+journal for all five actions: `tavily.search`, `tavily.extract`, `tavily.map`, `tavily.crawl` and `tavily.research`.
+Each preview answers the contract's unknown-price cost shape `{ kind: "unknown", unit: "credits", limit, note }` and
+never a zero-dollar placeholder; the output's `credit_cost` also carries the numeric `maxCredits` bound and its unknown
+USD price and unverified credit schedule. Under the default `options.access: "all"` every non-denied method runs without
 forcing a prompt, so show the preview and get the person's agreement before calling `commit_*`. Under
-`access: "ask-changes"` every mutating call asks freshly with `metadata: { required: true, input }` and no saved answer;
-under `read-only` every mutating call is refused; a user OpenCode rule or manifest `effect: "deny"` still applies. A
+`options.access: "ask-changes"` every mutating call prompts freshly with `metadata: { required: true, input }` and no
+saved answer; under `read-only` every mutating call is denied; an explicit user rule or manifest `effect: "deny"` still
+applies. Every paid action previews its Tavily credits before commit. A
 commit runs Tavily's tool once through its fresh inner call. Direct raw tools follow the same levels; prefer the bounded
 actions. OpenCode's own `webfetch` reads one known URL without Tavily; its `websearch` tool is OpenCode's, not this
 plugin's.
@@ -56,7 +59,7 @@ result without `usage`. A plan belongs to one alias and lives for fifteen
 minutes; plan a fresh call rather than reuse an id. A planId is single use: a repeated commit returns the first result,
 or `PLAN_USED` after an uncertain failure, and never runs the tool again. Under `access: "ask-changes"` a commit asks
 freshly with required metadata and no saved answer; under `access: "all"` it runs without a forced prompt, so commit
-only after the person agrees to the preview; under `read-only` it is refused.
+only after the person agrees to the preview; under `read-only` it is denied.
 
 ## Which account
 

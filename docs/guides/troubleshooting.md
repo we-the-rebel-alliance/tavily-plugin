@@ -26,14 +26,14 @@ list means OpenCode could not answer, so nothing is known.
 
 Check that OpenCode is 2.6.7, that the plugin is installed, and that the alias's server is signed in. `status` and
 `probe` work as reads. Raw pass-through Tavily tools (`tavily_tavily_search` and the other provider tool names) follow
-the access level: allowed by default under `access: "all"`, asking with required metadata under `ask-changes`, and
-refused under `read-only`; a user OpenCode rule always applies. A Tavily tool outside the five reviewed rows matches no
-generated rule, so it asks under `ask-changes`, is refused under `read-only` and follows the user's rules under `all`
-until a release reviews it.
+the access level: allowed by default under `options.access: "all"`, prompting with required metadata under
+`ask-changes`, and denied under `read-only`; an explicit user OpenCode rule always applies. A Tavily tool outside the
+five reviewed rows matches no generated rule, so it prompts under `ask-changes`, is denied under `read-only` and follows
+the user's rules under `all` until a release reviews it.
 
 The five paid `plan_*`/`commit_*` pairs work on plain OpenCode through the contract's permission rules: allow-by-default
-under `all`, asking freshly under `ask-changes` (`metadata: { required: true, input }`, no saved answer), and refused
-under `read-only`. Direct calls to the five action-backed raw tools follow the same levels; a planned commit shows more
+under `all`, prompting freshly under `ask-changes` (`metadata: { required: true, input }`, no saved answer), and denied
+under `read-only`; every paid action previews its Tavily credits before commit. Direct calls to the five action-backed raw tools follow the same levels; a planned commit shows more
 before the person decides and runs its inner call once.
 
 ## A call is refused

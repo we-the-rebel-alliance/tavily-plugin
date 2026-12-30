@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.0.16] - 2026-12-30
+
+- **Docs and skills:** removes stale `effect: "ask"` prose from the README, docs and skills so they describe the
+  `plugin-contract` `0.8.3` allow-by-default rules under `options.access: "all"`; `ask-changes` prompts every mutating
+  call, `read-only` denies mutating calls, explicit user rules always apply, and every paid action previews its Tavily
+  credits before commit. All five actions remain covered in the skills.
+- **README:** puts the ten canonical sections in order, with the generated capabilities and errors sections before
+  Development.
+- **Release:** bumps the package to `0.0.16`, updates the install tag in the README and docs, pins
+  `reusable-plugin-ci.yml` at commit `b05dc2ef3d171ecce412b4bae157f82f879744ac`, and refreshes the bundle and fixture.
+
 ## [0.0.15] - 2026-12-30
 
 - **Contract:** moves to `plugin-contract` `v0.8.3` (commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`) over `git+https://` and rebuilds `dist/index.js`.
