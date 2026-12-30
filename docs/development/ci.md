@@ -1,9 +1,10 @@
 # CI
 
 The repository's workflows run on the organisation's runners. Every job asks for `boxd-public` by name, and a pull
-request from a fork waits for approval before it runs there. `ci.yml` calls the organisation's reusable plugin CI and its
-reusable repository check at `master`, because the organisation's own required check reviews each of them; `release.yml`
-calls the reusable plugin release pinned to the commit that was reviewed; [Release](release.md) covers the release.
+request from a fork waits for approval before it runs there. `ci.yml` calls the organisation's reusable plugin CI pinned
+at commit `b05dc2ef3d171ecce412b4bae157f82f879744ac` and its reusable repository check at `master`, because the
+organisation's own required check reviews each of them; `release.yml` calls the reusable plugin release pinned to commit
+`676c58ee37ae4d3661ffca68150f37bfe84adabc`, the commit that was reviewed; [Release](release.md) covers the release.
 
 ## `ci.yml`, on every pull request, every push to `master` and the merge queue
 

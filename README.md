@@ -41,9 +41,9 @@ research, and this plugin connects them on [plugin-contract](https://github.com/
 with one Tavily account per alias, the free `status`, `accounts_list` and `probe` reads, bounded preview-then-commit
 spend actions over every paid call, and the access rules. On stock OpenCode, `status`, `accounts_list`, `probe`, all
 five `plan_*` previews and every `commit_*` action work through the contract's permission rules and plugin-local journal:
-permissions are allow-by-default under the default `access: "all"`, `ask-changes` asks before every mutating call with
-`metadata: { required: true, input }` and no saved answer, `read-only` refuses every mutating call, and a user rule or
-mutation effect `"deny"` always applies. Each preview carries the contract's unknown-price shape `{ kind: "unknown",
+permissions are allow-by-default under the default `options.access: "all"`, `ask-changes` prompts every mutating call
+with `metadata: { required: true, input }` and no saved answer, `read-only` denies every mutating call, and an explicit
+user rule or manifest `effect: "deny"` always applies. Every paid action previews its Tavily credits before commit. Each preview carries the contract's unknown-price shape `{ kind: "unknown",
 unit: "credits", limit, note }` and never a zero-dollar placeholder. The five action-backed vendor tools follow the same
 access levels on direct calls, and a planned commit runs its own vendor tool under a fresh inner call id once.
 The plugin is for a person who asks an agent about the live web, and for the teams whose agents search, read
@@ -69,7 +69,7 @@ with its previewed bound as provider-reported evidence.
   Tavily's usage report; when Tavily returns a whole-number `usage.credits`, the commit returns it reconciled with the
   bound (`withinBound` records whether it stayed within it). When `usage` is absent or unusable, the commit returns the
   result without `usage`. Direct calls to the five action-backed vendor tools follow the access level (allow-by-default
-  under `all`, ask under `ask-changes`, refused under `read-only`); a planned commit shows more before the person decides
+  under `all`, prompt under `ask-changes`, denied under `read-only`); a planned commit shows more before the person decides
   and runs its own fresh inner call once.
 - **Keeps several accounts apart.** Each alias is its own MCP server and sign-in, and `status` reports every alias's
   state beside one next step.
@@ -85,7 +85,7 @@ with its previewed bound as provider-reported evidence.
   import or call, which no repository here holds. This repository is Tavily's tools for an OpenCode session alone.
 - **Publishes:** a GitHub Release for each version tag with the packed plugin tarball (manifest capabilities
   version 2, on `@we-the-rebel-alliance/plugin-contract` `0.8.3`), its conformance report and `SHA256SUMS`; nothing to npm. The
-  docs site is published separately to GitHub Pages from `master`. `v0.0.15` is a release for OpenCode 2.6.7.
+  docs site is published separately to GitHub Pages from `master`. `v0.0.16` is a release for OpenCode 2.6.7.
 - **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.8.3`, pinned at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec` in `package.json` and `package-lock.json` and bundled
   into `dist/index.js`; OpenCode's plugin API from the host; and Tavily's hosted MCP server at
   `https://mcp.tavily.com/mcp/` with OAuth, which carries no version pin.
@@ -103,18 +103,18 @@ unknown scope text verbatim. `probe` itself claims no scopes and reports OpenCod
 
 ## Highlights
 
-- **Tavily's tools, guarded raw.** The five provider tools keep Tavily's own names and schemas. Their raw rows declare
-  `effect: "ask"` and follow the access level: allow-by-default under `all`, asking under `ask-changes` with
-  `metadata: { required: true, input }` and `"price unknown"` cost, and refused under `read-only`; a planned commit runs
+- **Tavily's tools, guarded raw.** The five provider tools keep Tavily's own names and schemas. They follow the access
+  level: allow-by-default under `all`, prompting under `ask-changes` with `metadata: { required: true, input }` and
+  `"price unknown"` cost, and denied under `read-only`; an explicit user rule always applies, and a planned commit runs
   its own fresh inner call id once. No `mcp:*` wildcard row is declared; a tool outside those five matches no generated
-  rule, so it asks under `ask-changes`, is refused under `read-only` and follows the user's rules under `all`.
+  rule, so it prompts under `ask-changes`, is denied under `read-only` and follows the user's rules under `all`.
 - **One alias, one server.** Each account is its own MCP server, `tavily` or `tavily-<alias>`, with its own OAuth and
   its own tool rules.
 - **Bounded paid calls work on stock OpenCode.** The five spend actions are `effects: ["spend"]` pairs: the preview
-  answers the exact call, summary and the contract's unknown-price cost in credits, and the commit declares
-  `effect: "ask"`. Under `ask-changes` it asks freshly with `metadata: { required: true, input }` and no saved answer;
-  under `all` permissions are allow-by-default and it runs without a forced prompt, so show the preview and agree first;
-  under `read-only` it is refused; a user OpenCode rule always applies. The commit recomputes the reviewed fields from
+  answers the exact call, summary and the contract's unknown-price cost in credits. Under `ask-changes` the commit
+  prompts freshly with `metadata: { required: true, input }` and no saved answer; under `all` permissions are
+  allow-by-default and it runs without a forced prompt, so show the preview and agree first; under `read-only` it is
+  denied; an explicit user OpenCode rule always applies. Every paid action previews its Tavily credits before commit. The commit recomputes the reviewed fields from
   the stored plan, runs Tavily's own tool with those exact parameters, reconciles provider-reported `usage.credits`
   against the bound, and never retries an uncertain outcome automatically. A host-signed grant path stays strictly
   USD-bounded.
@@ -138,7 +138,7 @@ unknown scope text verbatim. `probe` itself claims no scopes and reports OpenCod
 Stock OpenCode, and a Tavily account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.15
+opencode plugin add github:we-the-rebel-alliance/tavily-plugin#v0.0.16
 opencode
 ```
 
@@ -162,38 +162,6 @@ The site is at **https://we-the-rebel-alliance.github.io/tavily-plugin/**.
 | Development | [Architecture](docs/development/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
 The two skills are [tavily](skills/tavily/SKILL.md) and [tavily-research](skills/tavily-research/SKILL.md).
-
-## Development
-
-Node 24, and Python 3 for the docs site.
-
-```sh
-npm ci --ignore-scripts
-npm run check
-
-python3 -m venv .cache/docs-venv
-.cache/docs-venv/bin/pip install -r docs/requirements.txt
-.cache/docs-venv/bin/mkdocs build --strict
-```
-
-`npm run check` runs the gate: lint, typecheck, the brand guard, the committed bundle, the tests, the pack test,
-`plugin-kit check` and `plugin-kit docs --check`. CI also rebuilds `dist/` and fails when the committed bundle is
-stale. `.cache` sits outside
-the tree `plugin-kit check` scans, and Git ignores it. `NOTICE` lists every package the bundle inlines, with its
-licence. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, the conventions and the pull request rules, and
-[AGENTS.md](AGENTS.md) is the working guide.
-
-## Release
-
-A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the `CHANGELOG.md`
-section. Once it is merged and CI passed, the owner pushes the tag. The Release workflow checks that the tag names the
-package's version, runs the gate, and publishes a GitHub release with the packed tarball, the conformance report and
-`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/tavily-plugin#<tag>`; the steps are in
-[Release](docs/development/release.md).
-
-## Licence
-
-MIT. See [LICENSE](LICENSE).
 
 ## Capabilities
 
@@ -269,3 +237,35 @@ None.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
+
+## Development
+
+Node 24, and Python 3 for the docs site.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+
+python3 -m venv .cache/docs-venv
+.cache/docs-venv/bin/pip install -r docs/requirements.txt
+.cache/docs-venv/bin/mkdocs build --strict
+```
+
+`npm run check` runs the gate: lint, typecheck, the brand guard, the committed bundle, the tests, the pack test,
+`plugin-kit check` and `plugin-kit docs --check`. CI also rebuilds `dist/` and fails when the committed bundle is
+stale. `.cache` sits outside
+the tree `plugin-kit check` scans, and Git ignores it. `NOTICE` lists every package the bundle inlines, with its
+licence. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, the conventions and the pull request rules, and
+[AGENTS.md](AGENTS.md) is the working guide.
+
+## Release
+
+A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the `CHANGELOG.md`
+section. Once it is merged and CI passed, the owner pushes the tag. The Release workflow checks that the tag names the
+package's version, runs the gate, and publishes a GitHub release with the packed tarball, the conformance report and
+`SHA256SUMS`. A host installs it as `github:we-the-rebel-alliance/tavily-plugin#<tag>`; the steps are in
+[Release](docs/development/release.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

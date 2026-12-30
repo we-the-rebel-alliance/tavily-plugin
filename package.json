@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/tavily-plugin",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "private": true,
   "description": "Tavily web search, page reading, site maps, crawls and cited research for OpenCode agents, one account per alias, previewed and committed with their credit cost",
   "keywords": [
@@ -87,7 +87,7 @@
             "read-only"
           ],
           "default": "all",
-          "description": "How much the plugin's methods may do: all runs every non-denied method without forcing a prompt, ask-changes asks before a mutating method, read-only turns every mutating method off; a method's effect deny always refuses."
+          "description": "How much the plugin's methods may do: all runs every non-denied method without forcing a prompt, ask-changes prompts every mutating call, read-only denies every mutating call; a method's effect deny always refuses."
         },
         "accounts": {
           "type": "object",

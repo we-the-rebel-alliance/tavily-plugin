@@ -29,8 +29,8 @@ npm run check
 | `plugin-kit check` | conformance T0 and T1 on 2.6.7, the doc file set, the forbidden patterns and no bundled kit |
 | `plugin-kit docs --check` | every generated doc section matches the manifest |
 
-CI calls the organisation's reusable plugin workflow, `we-the-rebel-alliance/.github`'s `reusable-plugin-ci.yml`, and
-its reusable repository check at `master`. Its `check` runs lint, typecheck, the committed bundle, the tests,
+CI calls the organisation's reusable plugin workflow, `we-the-rebel-alliance/.github`'s `reusable-plugin-ci.yml`
+pinned at commit `b05dc2ef3d171ecce412b4bae157f82f879744ac`, and its reusable repository check at `master`. Its `check` runs lint, typecheck, the committed bundle, the tests,
 `plugin-kit check` and the generated docs check; local `pack`, `brand`, `docs` and `repo-check` jobs run
 `npm run test:pack`, `npm run check:brand`, `mkdocs build --strict` and the repository standards check; the required
 check `ci` passes only when all five did. One full check at a time on a shared machine:

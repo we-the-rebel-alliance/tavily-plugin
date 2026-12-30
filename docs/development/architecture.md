@@ -29,13 +29,13 @@ access rules inserted into every agent. This repository never calls `ctx.tool`, 
    the access rules into every agent, and registers the tools and the one RPC id.
 6. A plugin-method call resolves the account where it takes one (`probe` and every preview method), validates the input,
    asserts the method's operations, runs the handler, checks the answer and maps a failure to the contract's error table.
-   Raw pass-through MCP tools follow the access level: allow-by-default under `all`, ask under `ask-changes`, refused
+   Raw pass-through MCP tools follow the access level: allow-by-default under `all`, prompt under `ask-changes`, denied
    under `read-only`.
 7. A `plan_*` call validates the parameters Tavily's own schema declares, computes the complete preview disclosure and
    structured cost with its numeric worst-case `maxCredits` bound, and mints the single-use `planId`. The preview cost
    marks the USD price per credit unknown and the credit schedule unverified because this repository records no pricing
    URL or date. A `commit_*` call runs on plain OpenCode through the contract's permission rules: allow-by-default
-   under `all`, asking freshly under `ask-changes` (`metadata: { required: true, input }`, no saved answer), refused
+   under `all`, prompting freshly under `ask-changes` (`metadata: { required: true, input }`, no saved answer), denied
    under `read-only`. It takes only `planId`, recomputes the exact provider parameters and reviewed summary/cost from
    the stored plan, and runs Tavily's tool once through OpenCode's executor under `createMcpActionAllowance`. Extract, Map and Crawl always send `include_usage: true`. When
    Tavily returns a whole-number `usage.credits`, the commit returns it reconciled against `maxCredits`

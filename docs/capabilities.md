@@ -56,14 +56,14 @@ None.
   for the alias (`mcp:tavily-work`), not a Tavily account: `verified: false` says so. It reads no web content and proves
   no Tavily sign-in; `status` reports that. `accounts_list` is also a free read with no cost field and no provider call.
 - **The five `mcp:` rows are Tavily's own tools, and they follow the access level.** The plugin does not register,
-  wrap or proxy them: the hosted server owns their schemas. Each row keeps `class: "write"`, its operation and
-  `effect: "ask"`. Under the default `access: "all"` permissions are allow-by-default, so a direct raw call runs without
-  a forced prompt; `ask-changes` asks before it with required metadata and `"price unknown"` cost; `read-only` refuses
-  it; and a user OpenCode `ask` or `deny` rule or `effect: "deny"` always applies. The bounded `plan_*`/`commit_*`
+  wrap or proxy them: the hosted server owns their schemas. Each row keeps `class: "write"` and its operation. Under the
+  default `options.access: "all"` permissions are allow-by-default, so a direct raw call runs without a forced prompt;
+  `ask-changes` prompts before it with required metadata and `"price unknown"` cost; `read-only` denies it; and an
+  explicit user OpenCode `ask` or `deny` rule or manifest `effect: "deny"` always applies. The bounded `plan_*`/`commit_*`
   actions show the exact call and credit bound before the person decides, and run their own inner call once through
   `createMcpActionAllowance`.
 - **No `mcp:*` wildcard row is declared.** The five concrete rows carry their own reviewed policy; a Tavily tool added
-  later matches no generated rule, so it asks under `ask-changes`, is refused under `read-only` and follows the user's
+  later matches no generated rule, so it prompts under `ask-changes`, is denied under `read-only` and follows the user's
   OpenCode rules under `all` until a release reviews it and adds it to the expansion.
 - **Per-alias names.** The alias is the MCP server, and the tool name carries it. OpenCode names a native tool
   `<server>_<tool>`: `tavily_tavily_search` for `default`, `tavily-work_tavily_search` for `work`. In Code Mode the alias
@@ -77,9 +77,9 @@ None.
   `maxCredits` bound. Its `price` is `status: "unknown"` with `usdPerCredit: null`, and its `schedule` is
   `status: "unverified"` with no recorded source or retrieval date; credits are never converted to dollars. The
   register mints the single-use `planId`. Each `commit_*` method takes only `{ planId }`, declares no account because
-  the register resolves the alias from the stored plan, and declares `effect: "ask"`. Under `ask-changes` it asks once
-  in total with required metadata and no saved answer; under `all` it runs without a forced prompt, so show the preview
-  and agree first; under `read-only` it is refused; and a user OpenCode rule always applies. It recomputes the exact
+  the register resolves the alias from the stored plan. Under `ask-changes` it prompts once in total with required
+  metadata and no saved answer; under `all` it runs without a forced prompt, so show the preview and agree first; under
+  `read-only` it is denied; and an explicit user OpenCode rule always applies. It recomputes the exact
   provider call, parties, summary and cost from the stored plan and refuses any
   mismatch before running Tavily's own tool through OpenCode's executor. Paid Extract, Map and Crawl always request
   `include_usage: true`, and every commit reconciles the whole-number provider-reported `usage.credits` against the
