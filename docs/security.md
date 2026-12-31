@@ -53,7 +53,10 @@ that chooses to enforce a budget can import the opt-in caller-side guard `create
 records actual plan answers returned through it, compares the previewed numeric credit ceiling with its remaining
 simulated credits at the dispatch boundary before calling commit, and reconciles provider-reported credits after
 completion. It accepts only the manifest's exact supported read, plan and commit route names, so prefixed names, direct
-raw routes, an undeclared plan-like name and unknown methods are refused while the restriction is active. It fails closed when the
+raw routes, an undeclared plan-like name and unknown methods are refused while the restriction is active. A commit
+input must be exactly `{ planId }` with no extra fields, the recorded preview's commit method must match the called
+commit method, and dispatch receives a fresh frozen `{ planId }` built from the single validated id so later mutation
+of the caller's original object cannot switch plans after the budget check. It fails closed when the
 previewed `cost` has no verifiable numeric credit ceiling, including an unknown price without a numeric credit limit or
 a cost in another unit; a known credit limit with an unknown USD price remains enforceable in credits. An overspend is
 kept as a negative remaining balance until later settlements reconcile it. No thrown failure refunds the reserved

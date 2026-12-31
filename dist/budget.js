@@ -12540,6 +12540,7 @@ var manifest = checked.value;
 // src/budget.ts
 var PLAN_ROUTES = new Set(manifest.actions.map((action2) => action2.preview));
 var COMMIT_ROUTES = new Set(manifest.actions.map((action2) => action2.commit));
+var COMMIT_BY_PLAN = new Map(manifest.actions.map((action2) => [action2.preview, action2.commit]));
 var READ_ROUTES = new Set(
   Object.entries(manifest.methods).filter(([name, row]) => !name.startsWith("mcp:") && row.class === "read" && row.plans !== true).map(([name]) => name)
 );
@@ -12589,22 +12590,45 @@ function createCreditBudgetedCaller(call, options) {
       if (PLAN_ROUTES.has(method)) {
         const answer = await call(method, input);
         const checked2 = creditBoundOf(answer);
-        if (checked2.planId !== void 0) plans.set(checked2.planId, checked2.bound);
+        const commitMethod = COMMIT_BY_PLAN.get(method);
+        if (checked2.planId !== void 0 && commitMethod !== void 0) {
+          plans.set(checked2.planId, { ...checked2.bound, commit: commitMethod });
+        }
         return answer;
       }
       if (COMMIT_ROUTES.has(method)) {
-        const planId = typeof input["planId"] === "string" ? input["planId"] : "";
-        if (planId === "") {
+        if (!isRecord(input)) {
           throw budgetRefusal(
-            "the commit carries no planId to check against the configured credit budget",
-            "Preview through this budgeted caller, then commit the planId it answered."
+            "the commit input is not an object carrying only a planId",
+            "Pass exactly { planId } for the previewed plan through this budgeted caller."
           );
         }
+        const keys = Reflect.ownKeys(input);
+        if (keys.length !== 1 || keys[0] !== "planId") {
+          throw budgetRefusal(
+            `the commit input must carry only an own string planId field, not ${keys.length === 0 ? "an empty object" : keys.filter((key) => key !== "planId").map(String).join(", ") || "extra fields"}`,
+            "Pass exactly { planId } for the previewed plan; invalid extra commit fields are refused before dispatch."
+          );
+        }
+        const candidate = input["planId"];
+        if (typeof candidate !== "string" || candidate === "" || candidate.trim() !== candidate) {
+          throw budgetRefusal(
+            "the commit planId is not a usable non-empty string",
+            "Preview through this budgeted caller, then commit exactly the planId it answered."
+          );
+        }
+        const planId = candidate;
         const bound = plans.get(planId);
         if (bound === void 0) {
           throw budgetRefusal(
             "the plan was not previewed through this budgeted caller, so its credit ceiling cannot be verified before dispatch",
             "Preview the call through this budgeted caller before commit; do not bypass the configured credit restriction."
+          );
+        }
+        if (bound.commit !== method) {
+          throw budgetRefusal(
+            `the commit method ${method} does not match the preview method recorded for ${planId}, which commits with ${bound.commit}`,
+            "Commit the planId through the commit method its preview named; do not use another action's commit route."
           );
         }
         if (bound.ceiling === void 0) {
@@ -12622,7 +12646,8 @@ function createCreditBudgetedCaller(call, options) {
         const ceiling = bound.ceiling;
         plans.delete(planId);
         remaining -= ceiling;
-        const answer = await call(method, input);
+        const verifiedInput = Object.freeze({ planId });
+        const answer = await call(method, verifiedInput);
         const actual = reportedCreditsOf(answer);
         if (actual === void 0) return answer;
         if (actual <= ceiling) remaining += ceiling - actual;

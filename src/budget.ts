@@ -25,6 +25,10 @@ interface PlanBound {
   readonly problem?: string
 }
 
+interface RecordedPlan extends PlanBound {
+  readonly commit: string
+}
+
 /** The caller-side integration returned for one configured credit restriction. */
 interface BudgetedCaller {
   /** Invoke the wrapped method; plan answers are recorded and commits are checked before dispatch. */
@@ -35,6 +39,7 @@ interface BudgetedCaller {
 
 const PLAN_ROUTES = new Set(manifest.actions.map((action) => action.preview))
 const COMMIT_ROUTES = new Set(manifest.actions.map((action) => action.commit))
+const COMMIT_BY_PLAN = new Map(manifest.actions.map((action) => [action.preview, action.commit]))
 const READ_ROUTES = new Set(
   Object.entries(manifest.methods)
     .filter(([name, row]) => !name.startsWith("mcp:") && row.class === "read" && row.plans !== true)
@@ -79,7 +84,10 @@ function reportedCreditsOf(answer: unknown): number | undefined {
  *
  * Plans are recorded only from actual answers returned through this wrapper. A commit is refused before dispatch when
  * its plan was not previewed through this wrapper, its cost has no verifiable numeric credit ceiling, or its ceiling
- * exceeds the remaining simulated credits. A successful commit reconciles the recorded provider-reported credits when
+ * exceeds the remaining simulated credits. Commit input is read once as exactly `{ planId }`, the plan's recorded commit
+ * method must match the called commit method, and dispatch receives a fresh frozen `{ planId }` so caller mutation of
+ * its original object cannot switch the verified plan after the check. A successful commit reconciles the recorded
+ * provider-reported credits when
  * usable, preserving any overspend as a negative remaining balance until later settlements reconcile it; an uncertain or
  * unconfirmed dispatch keeps the full ceiling consumed. No thrown failure refunds the reservation: the public call
  * surface exposes no authoritative locally produced pre-dispatch proof, so message prefixes, untyped refusal codes,
@@ -99,7 +107,7 @@ export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOpti
     throw invalidOptions("usedCredits must be a non-negative whole number not over limitCredits")
   }
   let remaining = limit - used
-  const plans = new Map<string, PlanBound>()
+  const plans = new Map<string, RecordedPlan>()
 
   return {
     remainingCredits(): number {
@@ -109,22 +117,45 @@ export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOpti
       if (PLAN_ROUTES.has(method)) {
         const answer = await call(method, input)
         const checked = creditBoundOf(answer)
-        if (checked.planId !== undefined) plans.set(checked.planId, checked.bound)
+        const commitMethod = COMMIT_BY_PLAN.get(method)
+        if (checked.planId !== undefined && commitMethod !== undefined) {
+          plans.set(checked.planId, { ...checked.bound, commit: commitMethod })
+        }
         return answer
       }
       if (COMMIT_ROUTES.has(method)) {
-        const planId = typeof input["planId"] === "string" ? input["planId"] : ""
-        if (planId === "") {
+        if (!isRecord(input)) {
           throw budgetRefusal(
-            "the commit carries no planId to check against the configured credit budget",
-            "Preview through this budgeted caller, then commit the planId it answered.",
+            "the commit input is not an object carrying only a planId",
+            "Pass exactly { planId } for the previewed plan through this budgeted caller.",
           )
         }
+        const keys = Reflect.ownKeys(input)
+        if (keys.length !== 1 || keys[0] !== "planId") {
+          throw budgetRefusal(
+            `the commit input must carry only an own string planId field, not ${keys.length === 0 ? "an empty object" : keys.filter((key) => key !== "planId").map(String).join(", ") || "extra fields"}`,
+            "Pass exactly { planId } for the previewed plan; invalid extra commit fields are refused before dispatch.",
+          )
+        }
+        const candidate = input["planId"] as unknown
+        if (typeof candidate !== "string" || candidate === "" || candidate.trim() !== candidate) {
+          throw budgetRefusal(
+            "the commit planId is not a usable non-empty string",
+            "Preview through this budgeted caller, then commit exactly the planId it answered.",
+          )
+        }
+        const planId = candidate
         const bound = plans.get(planId)
         if (bound === undefined) {
           throw budgetRefusal(
             "the plan was not previewed through this budgeted caller, so its credit ceiling cannot be verified before dispatch",
             "Preview the call through this budgeted caller before commit; do not bypass the configured credit restriction.",
+          )
+        }
+        if (bound.commit !== method) {
+          throw budgetRefusal(
+            `the commit method ${method} does not match the preview method recorded for ${planId}, which commits with ${bound.commit}`,
+            "Commit the planId through the commit method its preview named; do not use another action's commit route.",
           )
         }
         if (bound.ceiling === undefined) {
@@ -142,7 +173,8 @@ export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOpti
         const ceiling = bound.ceiling
         plans.delete(planId)
         remaining -= ceiling
-        const answer = await call(method, input)
+        const verifiedInput = Object.freeze({ planId })
+        const answer = await call(method, verifiedInput)
         const actual = reportedCreditsOf(answer)
         if (actual === undefined) return answer
         if (actual <= ceiling) remaining += ceiling - actual

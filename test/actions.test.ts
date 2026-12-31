@@ -1950,6 +1950,77 @@ test("the credit budget caller preserves an overspend deficit across simultaneou
   assert.equal(caller.remainingCredits(), 0, "a later one-credit settlement against a two-credit ceiling reconciles the preserved deficit to zero")
 })
 
+test("the credit budget caller pins the verified planId and commit method against delayed mutation and refuses invalid extra commit fields", async () => {
+  const metered = meteredTools()
+  const harness = await registerHarness(paidRuntime({ tool: metered }))
+  let releaseDelay: (() => void) | undefined
+  const delay = new Promise<void>((resolve) => {
+    releaseDelay = resolve
+  })
+  let delayedInput: Readonly<Record<string, unknown>> | undefined
+  const caller = createCreditBudgetedCaller(
+    async (method, input) => {
+      if (method === "commit_search") {
+        await delay
+        delayedInput = input
+      }
+      return harness.call(method, input)
+    },
+    { limitCredits: 1 },
+  )
+  try {
+    const oneCredit = (await caller.call("plan_search", { account: "work", query: "one-credit plan", search_depth: "basic" })) as Preview & { readonly planId: string }
+    const twoCredit = (await caller.call("plan_map", { account: "work", url: "https://example.com/", limit: 20 })) as Preview & { readonly planId: string }
+    assert.equal(oneCredit.cost.limit, 1)
+    assert.equal(twoCredit.cost.limit, 2)
+    const mutable = { planId: oneCredit.planId }
+    const commit = caller.call("commit_search", mutable)
+    mutable.planId = twoCredit.planId
+    assert.equal(mutable.planId, twoCredit.planId, "the caller mutates its own object to the two-credit plan after the check")
+    releaseDelay?.()
+    const committed = (await commit) as Committed
+    assert.deepEqual(delayedInput, { planId: oneCredit.planId }, "dispatch receives a fresh object with only the verified one-credit planId")
+    assert.notEqual(delayedInput, mutable, "dispatch never receives the caller's mutable object")
+    assert.equal(metered.requests, 1)
+    assert.equal(metered.accepted[0]?.tool, "tavily_search", "the delayed inner read runs the verified one-credit search, not the mutated two-credit map")
+    assert.equal(committed.output.tool, "tavily_search")
+    assert.equal(metered.units, 1)
+    assert.equal(caller.remainingCredits(), 0, "the dispatched one-credit call is charged once")
+  } finally {
+    await harness.dispose()
+  }
+
+  const fixedMetered = meteredTools()
+  const fixedHarness = await registerHarness(paidRuntime({ tool: fixedMetered }))
+  const fixedCaller = createCreditBudgetedCaller((method, input) => fixedHarness.call(method, input), { limitCredits: 1 })
+  try {
+    const plan = (await fixedCaller.call("plan_search", { account: "work", query: "shape checks", search_depth: "basic" })) as Preview & { readonly planId: string }
+    for (const [label, invalid] of [
+      ["extra field", { planId: plan.planId, query: "extra" }],
+      ["extra undefined field", { planId: plan.planId, extra: undefined }],
+      ["extra symbol field", { planId: plan.planId, [Symbol("extra")]: true }],
+      ["empty planId", { planId: "" }],
+      ["padded planId", { planId: ` ${plan.planId}` }],
+      ["non-string planId", { planId: 123 }],
+      ["missing planId", {}],
+    ] as const) {
+      const refused = await refusalOfCall(() => fixedCaller.call("commit_search", invalid as never))
+      assert.equal(refused?.code, "BUDGET_EXCEEDED", `${label} is refused before dispatch`)
+    }
+    const mismatch = await refusalOfCall(() => fixedCaller.call("commit_map", { planId: plan.planId }))
+    assert.equal(mismatch?.code, "BUDGET_EXCEEDED")
+    assert.match(mismatch?.message ?? "", /does not match the preview method/i)
+    assert.equal(fixedMetered.requests, 0, "invalid commit fields and a mismatched commit method dispatch nothing")
+    assert.equal(fixedCaller.remainingCredits(), 1, "refusals before reservation preserve the configured budget")
+    const accepted = (await fixedCaller.call("commit_search", { planId: plan.planId })) as Committed
+    assert.equal(accepted.output.tool, "tavily_search")
+    assert.equal(fixedMetered.requests, 1)
+    assert.equal(fixedCaller.remainingCredits(), 0)
+  } finally {
+    await fixedHarness.dispose()
+  }
+})
+
 test("the credit budget caller retains the reservation on an explicit local permission decline when no authoritative pre-dispatch proof is exposed", async () => {
   const metered = meteredTools()
   const runtime = paidRuntime({ tool: metered })
