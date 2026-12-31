@@ -16,10 +16,11 @@ import { test } from "node:test"
 import { act, type ActHost } from "@we-the-rebel-alliance/plugin-contract/act"
 import { accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { evaluate, type AgentLike, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
+import { createHostExecution, openExecutionJournal, type HostExecutionMeasurement, type HostExecutionRequest } from "@we-the-rebel-alliance/plugin-contract/execution"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
-import { COMMIT_INPUT, createMcpActionAllowance, methodEntries, PLAN_OUTPUT, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
+import { COMMIT_INPUT, createHostRegistration, createMcpActionAllowance, methodEntries, PLAN_OUTPUT, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ACTIONS, ACTION_INPUTS, ACTION_OUTPUT } from "../src/handlers/actions.ts"
 import { handlersFor, type HandlerRuntime } from "../src/handlers/index.ts"
 import { manifest, packageName } from "../src/manifest.ts"
@@ -777,6 +778,7 @@ async function registerHarness(
   runtime = paidRuntime(),
   options: Readonly<Record<string, unknown>> = { ...OPTIONS, access: "all" },
   permissionOptions?: { readonly decline?: (action: string) => boolean },
+  hostExecutionOptions?: { readonly ceiling?: number },
 ): Promise<Harness> {
   const tools = new Map<string, { execute(input: unknown, context: unknown): Promise<{ output: unknown }> }>()
   const assertions: { readonly action?: string; readonly metadata?: { readonly required?: unknown; readonly input?: unknown }; readonly save?: unknown }[] = []
@@ -833,7 +835,65 @@ async function registerHarness(
       register: async () => ({ events: { emit: async () => undefined }, dispose: async () => undefined }),
     },
   }
-  const registration = await register(context as unknown as RegisterContext, manifest, handlersFor(runtime), runtime.mcpAllowance === undefined ? undefined : { mcpGuard: runtime.mcpAllowance })
+  let hostJournal: ReturnType<typeof openExecutionJournal> | undefined
+  let hostDir: string | undefined
+  let registration: Awaited<ReturnType<typeof register>>
+  if (hostExecutionOptions === undefined) {
+    registration = await register(context as unknown as RegisterContext, manifest, handlersFor(runtime), runtime.mcpAllowance === undefined ? undefined : { mcpGuard: runtime.mcpAllowance })
+  } else {
+    hostDir = mkdtempSync(join(tmpdir(), "tavily-host-exec-"))
+    hostJournal = openExecutionJournal({ path: join(hostDir, "execution.sqlite") })
+    const authorityExpiresAt = Date.now() + 60_000
+    const execution = createHostExecution({
+      journal: hostJournal,
+      authorize(request: HostExecutionRequest) {
+        return {
+          operationId: `op:test:${request.plugin}:${request.method}:${request.planId ?? request.account}`,
+          package: request.package,
+          principal: { actor: { kind: "agent", id: "build" }, onBehalfOf: { kind: "person", id: "acct_test" } },
+          credential: `credential:${request.account}`,
+          policyVersion: "policy:test:1",
+          authority: { grantRev: 1, scope: "test" },
+          authorityExpiresAt,
+          targets: { package: request.package, plugin: request.plugin, account: request.account, resource: request.action ?? "plugin" },
+          ...(hostExecutionOptions.ceiling === undefined ? {} : { maxCostUsdMicros: hostExecutionOptions.ceiling }),
+        }
+      },
+      measurementAvailable: () => true,
+      measure(request): HostExecutionMeasurement {
+        return {
+          executionId: request.executionId,
+          planId: request.planId,
+          bindingDigest: request.bindingDigest,
+          planDigest: request.planDigest,
+          previewDigest: request.previewDigest,
+          approvedCostMicros: request.approvedCostMicros,
+          maxCostUsdMicros: request.maxCostUsdMicros,
+          attempt: request.attempt,
+          epoch: request.epoch,
+          package: request.package,
+          manifest: request.manifest,
+          ...(request.action === undefined ? {} : { action: request.action }),
+          capability: request.capability,
+          consumer: request.consumer,
+          account: request.account,
+          complete: true,
+          calls: [{ id: "call_test_1", complete: true, usage: { usd_micros: 0 } }],
+          usage: { usd_micros: 0 },
+        }
+      },
+    })
+    const hostRegistration = createHostRegistration({
+      execution,
+      authenticateInvocation(request) {
+        return { sessionID: request.claimedSessionID, agent: "build", consumer: request.claimedConsumer ?? "consumer:test", messageID: "msg_test" }
+      },
+    })
+    registration = await hostRegistration.register(context as unknown as RegisterContext, manifest, handlersFor(runtime), {
+      ...(runtime.mcpAllowance === undefined ? {} : { mcpGuard: runtime.mcpAllowance }),
+      execution: { journal: hostJournal, package: packageName },
+    })
+  }
   const allowance = runtime.mcpAllowance
   if (allowance === undefined) throw new Error("the test runtime needs an allowance")
   return {
@@ -859,6 +919,8 @@ async function registerHarness(
     },
     async dispose() {
       await registration.dispose()
+      hostJournal?.close()
+      if (hostDir !== undefined) rmSync(hostDir, { recursive: true, force: true })
     },
   }
 }
@@ -1674,6 +1736,126 @@ test("every action accepts its declared input limit below and at the bound, refu
   }
 })
 
+/** A caller/host budget gate over the plugin's documented preview cost; it reads no account balance. */
+function authorizeRemainingCredits(
+  preview: Preview,
+  remainingCredits: number,
+): { readonly ok: true } | { readonly ok: false; readonly code: "BUDGET_EXCEEDED"; readonly message: string } {
+  const cost: unknown = preview.cost
+  if (typeof cost !== "object" || cost === null || Array.isArray(cost)) {
+    return { ok: false, code: "BUDGET_EXCEEDED", message: "the previewed credit ceiling is unverifiable; refusing before commit" }
+  }
+  const held = cost as Record<string, unknown>
+  if (
+    held["kind"] !== "unknown" ||
+    held["unit"] !== "credits" ||
+    typeof held["limit"] !== "number" ||
+    !Number.isFinite(held["limit"]) ||
+    held["limit"] < 0
+  ) {
+    return { ok: false, code: "BUDGET_EXCEEDED", message: "the previewed credit ceiling is unverifiable; refusing before commit" }
+  }
+  if (held["limit"] > remainingCredits) {
+    return {
+      ok: false,
+      code: "BUDGET_EXCEEDED",
+      message: `the previewed ${String(held["limit"])} credit ceiling exceeds the caller's remaining simulated budget ${remainingCredits}`,
+    }
+  }
+  return { ok: true }
+}
+
+test("a caller-enforced remaining simulated credit budget allows below and equal ceilings, refuses below the ceiling before commit with zero provider requests, and fails closed on an unverifiable bound", async () => {
+  const operations = [
+    { id: "tavily.search", plan: "plan_search", commit: "commit_search", ceiling: 1, input: { query: "budget boundary", search_depth: "basic" } },
+    { id: "tavily.extract", plan: "plan_extract", commit: "commit_extract", ceiling: 1, input: { urls: ["https://example.com/page"], extract_depth: "basic" } },
+    { id: "tavily.map", plan: "plan_map", commit: "commit_map", ceiling: 2, input: { url: "https://example.com/", limit: 20 } },
+    { id: "tavily.crawl", plan: "plan_crawl", commit: "commit_crawl", ceiling: 4, input: { url: "https://example.com/", limit: 10, instructions: "Only the changelog pages" } },
+    { id: "tavily.research", plan: "plan_research", commit: "commit_research", ceiling: 110, input: { input: "Budget boundary research task", model: "mini" } },
+  ] as const
+  for (const operation of operations) {
+    for (const [position, remaining, allowed] of [
+      ["below", operation.ceiling - 1, false],
+      ["at", operation.ceiling, true],
+      ["above", operation.ceiling + 1, true],
+    ] as const) {
+      const metered = meteredTools()
+      const harness = await registerHarness(paidRuntime({ tool: metered }))
+      try {
+        const preview = (await harness.call(operation.plan, { ...operation.input, account: "work" })) as Preview & { readonly planId: string }
+        assert.equal(preview.cost.kind, "unknown", `${operation.id} preview is an unknown-price cost`)
+        assert.equal(preview.cost.unit, "credits", `${operation.id} preview is in credits`)
+        assert.equal(preview.cost.limit, operation.ceiling, `${operation.id} preview states its accurate known ceiling`)
+        const decision = authorizeRemainingCredits(preview, remaining)
+        if (!allowed) {
+          assert.equal(decision.ok, false, `${operation.id} ${position} remaining budget is refused before commit`)
+          if (!decision.ok) assert.equal(decision.code, "BUDGET_EXCEEDED")
+          assert.equal(metered.requests, 0, `${operation.id} ${position} remaining budget emits zero provider requests`)
+          assert.equal(metered.units, 0, `${operation.id} ${position} remaining budget spends zero simulated credits`)
+        } else {
+          assert.equal(decision.ok, true, `${operation.id} ${position} remaining budget is allowed`)
+          const committed = (await harness.call(operation.commit, { planId: preview.planId })) as Committed
+          assert.equal(metered.requests, 1, `${operation.id} ${position} remaining budget commits once`)
+          assert.equal(committed.output.tool, operation.plan.replace("plan_", "tavily_"), `${operation.id} commits its vendor tool`)
+        }
+      } finally {
+        await harness.dispose()
+      }
+    }
+  }
+
+  const unverifiable: readonly unknown[] = [
+    undefined,
+    null,
+    {},
+    { kind: "unknown", unit: "credits" },
+    { kind: "unknown", unit: "credits", limit: Number.NaN },
+    { kind: "unknown", unit: "credits", limit: -1 },
+    { kind: "unknown", unit: "dollars", limit: 1 },
+    { kind: "usd", unit: "credits", limit: 1 },
+  ]
+  const metered = meteredTools()
+  const runtime = paidRuntime({ tool: metered })
+  const harness = await registerHarness(runtime)
+  try {
+    const preview = (await harness.call("plan_search", { account: "work", query: "unverifiable bound", search_depth: "basic" })) as Preview & { readonly planId: string }
+    for (const cost of unverifiable) {
+      const decision = authorizeRemainingCredits({ ...preview, cost } as unknown as Preview, 1000)
+      assert.equal(decision.ok, false, `an unverifiable preview cost ${JSON.stringify(cost)} fails closed while the budget restriction is active`)
+      if (!decision.ok) assert.equal(decision.code, "BUDGET_EXCEEDED")
+      assert.equal(metered.requests, 0, "an unverifiable bound refuses with zero provider requests")
+    }
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test("an active host execution authority with an exact USD ceiling rejects all five unknown-price credit plans before any request, and fails closed with no ceiling", async () => {
+  for (const ceiling of [1_000_000, undefined] as const) {
+    for (const action of ACTIONS) {
+      const metered = meteredTools()
+      const harness = await registerHarness(paidRuntime({ tool: metered }), { ...OPTIONS, access: "all" }, undefined, {
+        ...(ceiling === undefined ? {} : { ceiling }),
+      })
+      try {
+        await assert.rejects(
+          () => harness.call(action.plan, { ...ACTION_VALUES[action.id as keyof typeof ACTION_VALUES], account: "work" }),
+          (error: unknown) => {
+            assert.ok(error instanceof Error)
+            assert.match(error.message, /^(?:Error: )?UNAVAILABLE: /, `${action.id} under host ceiling ${String(ceiling)} refuses before dispatch`)
+            assert.match(error.message, /unknown-price cost|exact USD micros|host cost ceiling|host execution authority/i)
+            return true
+          },
+        )
+        assert.equal(metered.requests, 0, `${action.id} host authority ceiling refusal emits zero provider requests`)
+        assert.equal(metered.units, 0, `${action.id} host authority ceiling refusal spends zero simulated credits`)
+      } finally {
+        await harness.dispose()
+      }
+    }
+  }
+})
+
 test("all five metered routes return the exact provider answers and units, and a restarted registration replays citations without a new request", async () => {
   const answers: Readonly<Record<string, unknown>> = {
     tavily_search: {
@@ -1791,10 +1973,14 @@ test("a lost reply after one accepted job on any of the five tools stays uncerta
       const first = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
       assert.equal(first.ok, false, `${action.id} lost reply is not reported as success`)
       if (!first.ok) assert.equal(first.failure.code, "UNAVAILABLE", `${action.id} lost reply is UNAVAILABLE`)
-      await new Promise<void>((resolve) => setImmediate(resolve))
       const accepted = metered.accepted[0]
       assert.equal(metered.requests, 1, `${action.id} accepted exactly one job`)
       assert.ok(accepted !== undefined && accepted.credits >= 1, `${action.id} assigned simulated units to the accepted job`)
+      assert.equal(metered.settled.length, 0, `${action.id} has no settled result while the reply is held after timeout`)
+      assert.equal(metered.units, 0, `${action.id} counts no simulated units while the reply is held after timeout`)
+      assert.equal(metered.lateResults.length, 0, `${action.id} has no late result before manual release`)
+      assert.equal(metered.releaseLate(), 1, `${action.id} releases its one held late reply`)
+      assert.equal(metered.settled.length, 1, `${action.id} settled exactly one result on manual release`)
       assert.equal(metered.lateResults.length, 1, `${action.id} late result arrived once after the timeout`)
       assert.equal(metered.units, accepted?.credits, `${action.id} counts the late result's simulated units once`)
       const replay = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })

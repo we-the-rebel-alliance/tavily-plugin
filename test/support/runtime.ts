@@ -159,6 +159,8 @@ interface MeteredTools extends ToolHost {
   readonly requests: number
   /** Simulated credit units returned by settled provider results, including late results after a timeout. */
   readonly units: number
+  /** Settle every accepted job whose reply was held after its timeout; answers how many settled now. */
+  releaseLate(): number
   /** The tools the host lists. */
   listed(readonly: boolean): readonly string[]
 }
@@ -182,14 +184,15 @@ function creditUnitsOf(answer: unknown): number {
  * A deterministic local metered provider double over the same synthetic two-alias host and five vendor tools.
  *
  * Every accepted job gets a serial id and is counted once in `accepted`. A normal answer settles at once and adds
- * its simulated credit units to `units`; `lateTimeout` rejects the caller as a timeout after accepting the job, then
- * settles the late provider result on the next microtask so a test can count both the request and the unit of spend
- * while proving the plugin never dispatches a second job. No provider is contacted.
+ * its simulated credit units to `units`; `lateTimeout` rejects the caller as a timeout after accepting the job and
+ * holds the provider answer until `releaseLate()` settles it, so a test can independently assert the uncertain
+ * result and zero settled units before releasing the late result and replaying the plan. No provider is contacted.
  */
 export function meteredTools(options: MeteredToolOptions = {}): MeteredTools {
   const accepted: MeteredJob[] = []
   const settled: MeteredJob[] = []
   const lateResults: { readonly job: MeteredJob; readonly answer: unknown }[] = []
+  const pendingLate: { readonly job: MeteredJob; readonly answer: unknown }[] = []
   const outcomes = options.outcomes ?? {}
   const advertised = [...TOOLS, ...(options.extraTools ?? [])]
   const servers = [["tavily-work", "work"], ["tavily-personal", "personal"], ["tavily", "default"]] as const
@@ -215,10 +218,7 @@ export function meteredTools(options: MeteredToolOptions = {}): MeteredTools {
           }
           accepted.push(job)
           if (outcome?.lateTimeout === true) {
-            queueMicrotask(() => {
-              lateResults.push({ job, answer })
-              settled.push(job)
-            })
+            pendingLate.push({ job, answer })
             throw Object.assign(new Error("the provider accepted the job and the reply timed out"), { name: "TimeoutError" })
           }
           settled.push(job)
@@ -236,6 +236,14 @@ export function meteredTools(options: MeteredToolOptions = {}): MeteredTools {
     },
     get units() {
       return settled.reduce((total, job) => total + job.credits, 0)
+    },
+    releaseLate() {
+      const released = pendingLate.splice(0)
+      for (const item of released) {
+        lateResults.push(item)
+        settled.push(item.job)
+      }
+      return released.length
     },
     listed: () => [...advertised],
   } as unknown as MeteredTools

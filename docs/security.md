@@ -45,12 +45,18 @@ and `commit_*` pair on plain OpenCode through the contract's permission rules: a
 freshly under `ask-changes` with `metadata: { required: true, input }` and no saved answer, denied under `read-only`,
 with an explicit user rule or manifest `effect: "deny"` always applying. Every paid action previews its Tavily credits
 before commit. Because `all` forces no prompt, show the preview and get the
-person's agreement before committing. The plugin sets no local spending limit and cannot read the balance, so it cannot
-refuse a spend budget before dispatch; the person's budget is Tavily's plan, and the plugin shows the exact numeric
-`maxCredits` bound before the person decides. A newly advertised raw tool outside the five reviewed rows has no bounded
-route: it prompts freshly under `ask-changes`, is denied under `read-only`, and follows user rules under `all`. Declared
-input limits (`max_results`, `limit`, URL count and research file count) are refused with `INPUT_INVALID` before any
-provider request when exceeded.
+person's agreement before committing. The plugin sets no default local spending cap and cannot read the account
+balance, so it cannot refuse a call against Tavily's actual account balance before dispatch; the person's budget is
+Tavily's plan, and the plugin shows the exact numeric `maxCredits` bound before the person decides. A caller or host
+that chooses to enforce a budget must keep its own remaining simulated credits or local allowance, compare that
+remaining budget with the previewed numeric credit ceiling before commit, and fail closed when the previewed `cost`
+or its numeric ceiling cannot be verified; over-budget calls must not be committed. Remaining simulated credits are
+local caller accounting for a test or host policy and are never the real Tavily account balance. If a host execution
+authority is active with an exact USD cost ceiling (`maxCostUsdMicros`), an unknown-price credit plan fails closed
+before dispatch because the repository has no verified USD price per credit. A newly advertised raw tool outside the
+five reviewed rows has no bounded route: it prompts freshly under `ask-changes`, is denied under `read-only`, and
+follows user rules under `all`. Declared input limits (`max_results`, `limit`, URL count and research file count) are
+schema bounds, not spending budgets, and are refused with `INPUT_INVALID` before any provider request when exceeded.
 
 The preview writes nothing, calls neither Tavily nor its MCP server, and answers the exact call, the account it bills,
 what changes and a structured `cost` object: `kind: "provider-credits"`, `unit: "credits"`, a numeric `maxCredits`
