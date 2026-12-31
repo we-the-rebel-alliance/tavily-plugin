@@ -8,6 +8,7 @@
  * inner commit call. Remaining simulated credits are local caller accounting, never the provider account balance.
  */
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
+import { manifest } from "./manifest.ts"
 
 type Call = (method: string, input?: Readonly<Record<string, unknown>>) => Promise<unknown>
 
@@ -32,8 +33,14 @@ interface BudgetedCaller {
   remainingCredits(): number
 }
 
-const READ_METHODS = new Set(["status", "accounts_list", "probe"])
-const PRE_DISPATCH_REFUSALS = new Set(["PERMISSION_DENIED", "PLAN_INVALID", "PLAN_USED", "GRANT_INVALID", "INPUT_INVALID", "SCHEMA_VIOLATION"])
+const PLAN_ROUTES = new Set(manifest.actions.map((action) => action.preview))
+const COMMIT_ROUTES = new Set(manifest.actions.map((action) => action.commit))
+const READ_ROUTES = new Set(
+  Object.entries(manifest.methods)
+    .filter(([name, row]) => !name.startsWith("mcp:") && row.class === "read" && row.plans !== true)
+    .map(([name]) => name),
+)
+const PRE_DISPATCH_REFUSALS = new Set(["PERMISSION_DENIED", "PLAN_INVALID", "GRANT_INVALID", "INPUT_INVALID"])
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -41,11 +48,6 @@ const invalidOptions = (what: string): Error =>
   new Error(`OPTIONS_INVALID: ${what}. Next step: pass an explicit non-negative whole-number limitCredits when creating the budgeted caller; there is no default cap.`)
 
 const budgetRefusal = (what: string, next: string): RegisterError => new RegisterError(refusal("BUDGET_EXCEEDED", what, next))
-
-const methodBase = (method: string): string => {
-  const dot = method.lastIndexOf(".")
-  return dot === -1 ? method : method.slice(dot + 1)
-}
 
 /** Read the contract plan's exact numeric credit ceiling, or the reason it is unverifiable. */
 function creditBoundOf(answer: unknown): { readonly planId?: string; readonly bound: PlanBound } {
@@ -87,8 +89,10 @@ function refusalCodeOf(error: unknown): string | undefined {
  * Plans are recorded only from actual answers returned through this wrapper. A commit is refused before dispatch when
  * its plan was not previewed through this wrapper, its cost has no verifiable numeric credit ceiling, or its ceiling
  * exceeds the remaining simulated credits. A successful commit reconciles the recorded provider-reported credits when
- * usable; an uncertain or unconfirmed dispatch keeps the full ceiling consumed. Methods with no reviewed plan cost,
- * including direct raw `mcp:` tools, are refused while the restriction is active.
+ * usable, preserving any overspend as a negative remaining balance until later settlements reconcile it; an uncertain or
+ * unconfirmed dispatch keeps the full ceiling consumed. Only the manifest's exact supported read, plan and commit route
+ * names are allowed, so prefixed or unknown names, direct raw tools and `plan_unknown` are refused while the restriction
+ * is active.
  */
 export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOptions): BudgetedCaller {
   if (typeof call !== "function") throw invalidOptions("the budgeted caller needs a call function")
@@ -109,14 +113,13 @@ export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOpti
       return remaining
     },
     async call(method: string, input: Readonly<Record<string, unknown>> = {}): Promise<unknown> {
-      const base = methodBase(method)
-      if (base.startsWith("plan_")) {
+      if (PLAN_ROUTES.has(method)) {
         const answer = await call(method, input)
         const checked = creditBoundOf(answer)
         if (checked.planId !== undefined) plans.set(checked.planId, checked.bound)
         return answer
       }
-      if (base.startsWith("commit_")) {
+      if (COMMIT_ROUTES.has(method)) {
         const planId = typeof input["planId"] === "string" ? input["planId"] : ""
         if (planId === "") {
           throw budgetRefusal(
@@ -151,7 +154,7 @@ export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOpti
           const actual = reportedCreditsOf(answer)
           if (actual === undefined) return answer
           if (actual <= ceiling) remaining += ceiling - actual
-          else remaining = Math.max(0, remaining - (actual - ceiling))
+          else remaining -= actual - ceiling
           return answer
         } catch (error) {
           const code = refusalCodeOf(error)
@@ -159,19 +162,11 @@ export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOpti
           throw error
         }
       }
-      if (base.startsWith("mcp:")) {
-        throw budgetRefusal(
-          `the direct raw method ${method} has no reviewed plan cost to verify before dispatch`,
-          "Use the plugin's plan and commit route through this budgeted caller instead of a direct raw tool.",
-        )
-      }
-      if (!READ_METHODS.has(base)) {
-        throw budgetRefusal(
-          `the method ${method} has no reviewed plan cost to verify under the configured credit restriction`,
-          "Call only status, accounts_list, probe, or a plan and commit through this budgeted caller.",
-        )
-      }
-      return call(method, input)
+      if (READ_ROUTES.has(method)) return call(method, input)
+      throw budgetRefusal(
+        `the method ${method} is not one of the exact supported read, plan or commit routes for this configured credit restriction`,
+        "Call only the manifest's status, accounts_list, probe, or a preview and its commit through this budgeted caller; do not use prefixed, raw or unknown route names.",
+      )
     },
   }
 }

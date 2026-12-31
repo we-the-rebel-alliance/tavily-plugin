@@ -12,9 +12,14 @@ var SERVICE_PROTOCOL = 1;
 var SERVICE_CAPABILITIES = ["ticket", "renewal", "wake", "delivery", "narrow", "announcement"];
 var SERVICE_HOST_CAPABILITIES = ["service.ticket@1", "service.renewal@1", "service.wake@1", "service.delivery@1"];
 var PLUGIN_NAME = /^[a-z0-9]{1,31}$/;
+var EXTENSION_KEY = /^x-[a-z][a-z0-9-]*$/;
 var METHOD_CLASSES = ["read", "write", "send", "share", "delete", "export", "admin"];
 var METHOD_ACCOUNTS = ["optional", "none"];
 var METHOD_EFFECTS = ["ask", "deny"];
+function isSharePreview(method) {
+  const bare = method.startsWith("mcp:") ? method.slice("mcp:".length) : method;
+  return /^share_(?:[a-z0-9_]*_)?preview$/.test(bare);
+}
 var ACCOUNT_MECHANISMS = ["integration", "mcp", "local"];
 var SOURCE_CATEGORIES = [
   "email",
@@ -1665,10 +1670,10 @@ function nanoidOfLength(length) {
 var duration = /^P(?:(\d+W)|(?!.*W)(?=\d|T\d)(\d+Y)?(\d+M)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+([.,]\d+)?S)?)?)$/;
 var extendedDuration = /^[-+]?P(?!$)(?:(?:[-+]?\d+Y)|(?:[-+]?\d+[.,]\d+Y$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:(?:[-+]?\d+W)|(?:[-+]?\d+[.,]\d+W$))?(?:(?:[-+]?\d+D)|(?:[-+]?\d+[.,]\d+D$))?(?:T(?=[\d+-])(?:(?:[-+]?\d+H)|(?:[-+]?\d+[.,]\d+H$))?(?:(?:[-+]?\d+M)|(?:[-+]?\d+[.,]\d+M$))?(?:[-+]?\d+(?:[.,]\d+)?S)?)??$/;
 var guid = /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
-var uuid = (version2) => {
-  if (!version2)
+var uuid = (version22) => {
+  if (!version22)
     return /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
-  return new RegExp(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-${version2}[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$`);
+  return new RegExp(`^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-${version22}[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$`);
 };
 var uuid4 = /* @__PURE__ */ uuid(4);
 var uuid6 = /* @__PURE__ */ uuid(6);
@@ -8935,6 +8940,16 @@ function usdMicrosOf(value) {
 var EVENT_KINDS = ["message", "meeting", "session", "bookmark", "issue", "pr", "commit", "doc", "event", "task", "file", "signal"];
 var EXTENSION_SEGMENT_MAX = 32;
 var EXTENSION_NAME = new RegExp(`^x-[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}/[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}$`);
+var isExtensionName = (name) => typeof name === "string" && EXTENSION_NAME.test(name);
+var isEventKind = (kind) => typeof kind === "string" && (EVENT_KINDS.includes(kind) || isExtensionName(kind));
+function extensionNamespace(kind) {
+  return isEventKind(kind) && kind.startsWith("x-") ? kind.slice(2, kind.indexOf("/")) : void 0;
+}
+function isEventKindIn(kind, namespace) {
+  if (!isEventKind(kind)) return false;
+  const own2 = extensionNamespace(kind);
+  return own2 === void 0 || own2 === namespace;
+}
 var EVENT_LIMITS = {
   source: 64,
   account: 128,
@@ -10147,10 +10162,10 @@ function fromJSONSchema(schema, params) {
   } catch {
     throw new Error("fromJSONSchema input is not valid JSON (possibly cyclic); use $defs/$ref for recursive schemas");
   }
-  const version2 = detectVersion(normalized, params?.defaultTarget);
+  const version3 = detectVersion(normalized, params?.defaultTarget);
   const defs = normalized.$defs || normalized.definitions || {};
   const ctx = {
-    version: version2,
+    version: version3,
     defs,
     refs: /* @__PURE__ */ new Map(),
     processing: /* @__PURE__ */ new Set(),
@@ -10161,6 +10176,43 @@ function fromJSONSchema(schema, params) {
 }
 
 // node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-CDDJRICI.js
+function canonicalJson(value) {
+  return write(value, /* @__PURE__ */ new Set());
+}
+function write(value, seen) {
+  if (value === null) return "null";
+  switch (typeof value) {
+    case "string":
+      return JSON.stringify(value);
+    case "boolean":
+      return value ? "true" : "false";
+    case "number":
+      if (!Number.isFinite(value)) throw new Error("canonical JSON cannot represent a number that is not finite");
+      return Object.is(value, -0) ? "0" : JSON.stringify(value);
+    case "undefined":
+      return "null";
+    case "object":
+      break;
+    default:
+      throw new Error(`canonical JSON cannot represent a ${typeof value}`);
+  }
+  const object2 = value;
+  if (seen.has(object2)) throw new Error("canonical JSON cannot represent a cycle");
+  seen.add(object2);
+  try {
+    if (Array.isArray(value)) return `[${value.map((item2) => write(item2, seen)).join(",")}]`;
+    const record3 = value;
+    const entries = [];
+    for (const key of Object.keys(record3).sort()) {
+      const item2 = record3[key];
+      if (item2 === void 0) continue;
+      entries.push(`${JSON.stringify(key)}:${write(item2, seen)}`);
+    }
+    return `{${entries.join(",")}}`;
+  } finally {
+    seen.delete(object2);
+  }
+}
 function pathText(path) {
   if (path.length === 0) return "the value";
   return path.map((part, index) => typeof part === "number" ? `[${part}]` : index === 0 ? String(part) : `.${String(part)}`).join("");
@@ -10178,10 +10230,10 @@ function validator(name, schema) {
     name,
     check: check2,
     parse(value) {
-      const checked = check2(value);
-      if (checked.ok) return checked.value;
+      const checked2 = check2(value);
+      if (checked2.ok) return checked2.value;
       throw new Error(`${name}: the value breaks the schema:
-- ${checked.problems.join("\n- ")}`);
+- ${checked2.problems.join("\n- ")}`);
     },
     jsonSchema() {
       generated ??= toJSONSchema(schema, { target: "draft-2020-12", unrepresentable: "any" });
@@ -10375,8 +10427,8 @@ function inlineOutputSchema(schema) {
   }
   return {
     check: (data) => {
-      const checked = codec2.safeParse(data);
-      return checked.success ? { ok: true, value: checked.data } : { ok: false, problems: problemsOf(checked.error) };
+      const checked2 = codec2.safeParse(data);
+      return checked2.success ? { ok: true, value: checked2.data } : { ok: false, problems: problemsOf(checked2.error) };
     }
   };
 }
@@ -10384,6 +10436,27 @@ function inlineOutputSchema(schema) {
 // node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-MVUUSDTF.js
 var SEGMENT = "[A-Za-z0-9_$-]+(?:\\[\\])?";
 var PICK_PATH = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})*$`);
+
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-A3SHAU65.js
+var plain = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function paramSchemaOf(spec) {
+  if (!plain(spec)) return void 0;
+  const { binding: _binding, relative: _relative, me: _me, describe: _describe, ...schema } = spec;
+  if (typeof schema["required"] !== "boolean") return schema;
+  const { required: _required, ...rest } = schema;
+  return rest;
+}
+function paramSchemaProblems(spec, what) {
+  const schema = paramSchemaOf(spec);
+  if (schema === void 0) return [`${what} must be a JSON Schema object`];
+  try {
+    fromJSONSchema(schema);
+  } catch (error2) {
+    const reason = error2 instanceof Error ? error2.message.replace(/\s+/g, " ").slice(0, 200) : "it cannot be read";
+    return [`${what} must be a JSON Schema 2020-12 object: ${reason}`];
+  }
+  return [];
+}
 
 // node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-KESMNLIO.js
 var DAY_MINUTES = 24 * 60;
@@ -10399,8 +10472,8 @@ function isTraceparent(value) {
   if (typeof value !== "string") return false;
   const match = TRACEPARENT.exec(value);
   if (match === null) return false;
-  const [, version2, traceId, spanId] = match;
-  return version2 !== "ff" && !ZERO_TRACE.test(traceId) && !ZERO_SPAN.test(spanId);
+  const [, version3, traceId, spanId] = match;
+  return version3 !== "ff" && !ZERO_TRACE.test(traceId) && !ZERO_SPAN.test(spanId);
 }
 function isTracestate(value) {
   return typeof value === "string" && TRACESTATE_TEXT.test(value);
@@ -11168,7 +11241,7 @@ function surrogateProblem(text2) {
 }
 
 // node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ZJGIC7FH.js
-var plain = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var METHOD_NAME = /^[a-z][a-z0-9_]*$/;
 var MCP_METHOD_NAME = /^mcp:(?:[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|\*)$/;
 var SOURCE_ID = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
@@ -11190,7 +11263,7 @@ function emptyJsonValueProblem(value, where) {
     }
     return void 0;
   }
-  if (plain(value)) {
+  if (plain2(value)) {
     const keys = Object.keys(value);
     if (keys.length === 0) return `${where} must not be empty`;
     for (const key of keys) {
@@ -11553,9 +11626,34 @@ var errorsField = record(string2(), errorItem).superRefine((codes, context) => {
     else if (ERROR_CODES.includes(name)) context.addIssue({ code: "custom", path: [name], message: "is in the contract's error table already, so the plugin does not declare it" });
   }
 }).describe("The plugin's own error codes, beyond the contract's table (\xA712). Absent: the plugin uses only the contract's.");
+function jsonSchemaProblems(schema, what) {
+  const inline = inlineOutputSchema(schema);
+  return inline.check === void 0 ? [`${what} ${inline.problem}`] : [];
+}
 function inlineProblems(schema) {
   const inline = inlineOutputSchema(schema);
   return inline.check === void 0 ? [inline.problem ?? "must be a JSON Schema object"] : [];
+}
+function optionProblems(schema) {
+  if (!plain2(schema)) return [{ path: [], message: "options must be a JSON Schema object" }];
+  if (schema["type"] !== "object") return [{ path: ["type"], message: 'options must be a JSON Schema object, with "type": "object"' }];
+  const properties = schema["properties"];
+  if (!plain2(properties)) return [{ path: ["properties"], message: "must be a JSON Schema object with properties, including access" }];
+  const problems = [];
+  if (!Object.hasOwn(properties, "access")) problems.push({ path: ["properties", "access"], message: "the options schema must include access" });
+  else if (!plain2(properties["access"]) && typeof properties["access"] !== "boolean") problems.push({ path: ["properties", "access"], message: "must be a JSON Schema object" });
+  for (const key of ["access", "accounts", "allowUntestedHost"]) {
+    const property = properties[key];
+    if (property !== void 0 && !plain2(property) && typeof property !== "boolean") problems.push({ path: ["properties", key], message: "must be a JSON Schema object" });
+  }
+  if (problems.length > 0) return problems;
+  try {
+    fromJSONSchema(schema);
+  } catch (error2) {
+    const reason = error2 instanceof Error ? error2.message.replace(/\s+/g, " ").slice(0, 200) : "it cannot be read";
+    problems.push({ path: [], message: `options must be a JSON Schema 2020-12 object: ${reason}` });
+  }
+  return problems;
 }
 var versionField = literal(MANIFEST_VERSION);
 var optionsField = record(string2(), unknown()).describe("JSON Schema 2020-12 of the plugin's options. It must include access.");
@@ -11622,6 +11720,23 @@ var toolListField = strictObject({
     context.addIssue({ code: "custom", path: ["changesOn"], message: "must not repeat an event" });
   }
 }).describe("Whether the plugin's tool list is stable, or the closed list of events that change it. Absent: a host may list again on any event.");
+var FIELDS = {
+  version: { schema: versionField, required: true },
+  plugin: { schema: plugin, required: true },
+  accounts: { schema: accountsInfo, required: false },
+  audiences: { schema: audiencesField, required: false },
+  service: { schema: serviceInfoField, required: false },
+  egress: { schema: egress, required: false },
+  options: { schema: optionsField, required: true },
+  methods: { schema: methodsField, required: true },
+  toolList: { schema: toolListField, required: false },
+  guestTools: { schema: guestToolsField, required: false },
+  sources: { schema: sourcesField, required: true },
+  actions: { schema: actionsField, required: true },
+  telemetry: { schema: telemetryField, required: false },
+  events: { schema: eventsField, required: true },
+  errors: { schema: errorsField, required: false }
+};
 var top = looseObject({
   version: versionField,
   plugin,
@@ -11639,6 +11754,410 @@ var top = looseObject({
   events: eventsField,
   errors: errorsField.optional()
 });
+var asObject = (value) => plain2(value) ? value : void 0;
+var objectRecord = (value) => asObject(value) ?? {};
+var objectList = (value) => Array.isArray(value) ? value.filter(plain2) : [];
+var declaredMethod = (methods, name) => METHOD_NAME.test(name) && Object.hasOwn(methods, name) ? asObject(methods[name]) : void 0;
+function crossProblems(value, parsed) {
+  const problems = [];
+  const issue2 = (path, message) => problems.push(`capabilities${pathText2(path)}: ${message}`);
+  const plugin2 = asObject(parsed["plugin"]) ?? asObject(value["plugin"]);
+  const name = typeof plugin2?.["name"] === "string" ? plugin2["name"] : void 0;
+  const accounts = asObject(parsed["accounts"]) ?? asObject(value["accounts"]);
+  const methods = objectRecord(parsed["methods"] ?? value["methods"]);
+  const callable = (name2) => {
+    if (name2.startsWith("mcp:")) {
+      const kind = name2 === "mcp:*" ? "the MCP wildcard" : "a pass-through MCP declaration";
+      return { problem: `"${name2}" is ${kind}, not a callable method` };
+    }
+    const method = declaredMethod(methods, name2);
+    return method === void 0 ? { problem: `"${name2}" is not a declared method` } : { method };
+  };
+  if (!Object.hasOwn(methods, "status")) issue2(["methods", "status"], "every plugin declares status");
+  if (accounts !== void 0 && !Object.hasOwn(methods, "probe")) issue2(["methods", "probe"], "a plugin with accounts declares probe");
+  if (value["options"] !== void 0) for (const problem of optionProblems(value["options"])) issue2(["options", ...problem.path], problem.message);
+  if (accounts !== void 0) {
+    const options = asObject(value["options"]);
+    const properties = options === void 0 ? void 0 : asObject(options["properties"]);
+    if (properties === void 0) issue2(["options", "properties", "accounts"], "an account-taking plugin declares accounts in its options schema");
+    else if (!Object.hasOwn(properties, "accounts")) issue2(["options", "properties", "accounts"], "an account-taking plugin declares accounts in its options schema");
+    else {
+      const accountSchema = asObject(properties["accounts"]);
+      if (accountSchema === void 0 || !plain2(accountSchema["additionalProperties"])) {
+        issue2(["options", "properties", "accounts", "additionalProperties"], "must define the profile schema every alias is checked against");
+      }
+    }
+    const profile = asObject(accounts["profile"]);
+    if (profile !== void 0 && profile["$ref"] !== PROFILE_REF) issue2(["accounts", "profile", "$ref"], `must be "${PROFILE_REF}"`);
+  }
+  let pinned = 0;
+  const commitEdges = /* @__PURE__ */ new Map();
+  for (const [methodNameValue, item2] of Object.entries(methods)) {
+    const record22 = objectRecord(item2);
+    if (methodNameValue.startsWith("mcp:")) {
+      if (record22["plans"] === true) issue2(["methods", methodNameValue, "plans"], "a pass-through MCP declaration cannot be a plugin plan");
+      if (record22["commits"] !== void 0) issue2(["methods", methodNameValue, "commits"], "a pass-through MCP declaration cannot commit a plugin plan");
+    }
+    if (record22["pinned"] === true) pinned++;
+    if (record22["input"] !== void 0) for (const problem of jsonSchemaProblems(record22["input"], "input")) issue2(["methods", methodNameValue, "input"], problem.replace(/^input: /, ""));
+    if (record22["plans"] === true && record22["class"] !== "read") issue2(["methods", methodNameValue, "class"], "a planning method must be class read");
+    const commits = record22["commits"];
+    if (typeof commits === "string") {
+      const target = callable(commits);
+      if (target.problem !== void 0) issue2(["methods", methodNameValue, "commits"], target.problem);
+      else {
+        if (target.method["plans"] !== true) issue2(["methods", methodNameValue, "commits"], `"${commits}" does not declare plans: true`);
+        if (target.method["class"] !== "read") issue2(["methods", methodNameValue, "commits"], `"${commits}" must be class read`);
+      }
+      if (commits === methodNameValue) issue2(["methods", methodNameValue, "commits"], "a method cannot commit itself");
+      else if (!methodNameValue.startsWith("mcp:") && target.problem === void 0 && target.method["plans"] === true) {
+        const edges = commitEdges.get(commits) ?? [];
+        edges.push(methodNameValue);
+        commitEdges.set(commits, edges);
+      }
+    }
+    const named = methodNameValue.startsWith("mcp:") ? methodNameValue.slice(4) : methodNameValue;
+    if (named !== "*") {
+      if (/^(?:delete|remove)_/.test(named) && record22["class"] !== "delete") issue2(["methods", methodNameValue, "class"], "a delete_* or remove_* method must be class delete");
+      if (/^(?:send|post)_/.test(named) && record22["class"] !== "send") issue2(["methods", methodNameValue, "class"], "a send_* or post_* method must be class send");
+      if (/^share_/.test(named)) {
+        const allowed = isSharePreview(methodNameValue) ? record22["class"] === "read" || record22["class"] === "share" : record22["class"] === "share";
+        if (!allowed) {
+          issue2(["methods", methodNameValue, "class"], isSharePreview(methodNameValue) ? "a share_* preview method must be class read or class share" : "a share_* method must be class share");
+        }
+      }
+    }
+  }
+  if (pinned > 1) issue2(["methods"], "at most one method may be pinned");
+  for (const [plan, committers] of commitEdges) {
+    if (committers.length > 1) issue2(["methods", plan], `is committed by more than one method (${committers.join(", ")}): a plan has one commit method`);
+  }
+  const guestTools = Array.isArray(parsed["guestTools"]) ? parsed["guestTools"] : [];
+  const seenGuestTools = /* @__PURE__ */ new Set();
+  for (const [index, tool] of guestTools.entries()) {
+    if (typeof tool !== "string") continue;
+    if (seenGuestTools.has(tool)) issue2(["guestTools", index], `"${tool}" is declared twice`);
+    seenGuestTools.add(tool);
+    if (Object.hasOwn(methods, tool)) issue2(["guestTools", index], `"${tool}" is also a declared method; a guest tool is not a host method`);
+  }
+  const sourceIds = /* @__PURE__ */ new Set();
+  const serviceLabels = /* @__PURE__ */ new Map();
+  for (const [index, item2] of objectList(value["sources"]).entries()) {
+    const id = item2["id"];
+    if (typeof id === "string") {
+      if (name !== void 0 && id.split(".")[0] !== name) issue2(["sources", index, "id"], `must begin with the plugin's name "${name}"`);
+      if (sourceIds.has(id)) issue2(["sources", index, "id"], `"${id}" is declared twice`);
+      sourceIds.add(id);
+    }
+    const method = item2["method"];
+    if (typeof method === "string") {
+      const declared = callable(method);
+      if (declared.problem !== void 0) issue2(["sources", index, "method"], declared.problem);
+      else if (declared.method["class"] !== "read") issue2(["sources", index, "method"], `"${method}" must be class read`);
+    }
+    const kind = item2["kind"];
+    if (kind === "events") {
+      const reads = item2["reads"];
+      if (typeof reads === "string" && name !== void 0 && !isEventKindIn(reads, name)) issue2(["sources", index, "reads"], `must be one of ${EVENT_KINDS.join(", ")}, or x-${name}/<kind>`);
+    } else if (kind === "snapshot") {
+      const output = item2["output"];
+      if (typeof output === "string") {
+        if (!isOutputName(output) && !isExtensionOutput(output)) issue2(["sources", index, "output"], `"${output}" is not a registered output and not an x-<namespace>/<name>`);
+        else if (isExtensionOutput(output) && name !== void 0 && !output.startsWith(`x-${name}/`)) issue2(["sources", index, "output"], `an extension output must be in the plugin's namespace, x-${name}/<name>`);
+      }
+      for (const [param, spec] of Object.entries(objectRecord(item2["params"]))) {
+        for (const problem of paramSchemaProblems(spec, "param")) issue2(["sources", index, "params", param], problem.replace(/^param: /, ""));
+      }
+    }
+    const service = asObject(item2["service"]);
+    if (service !== void 0 && typeof service["id"] === "string" && typeof service["label"] === "string") {
+      const seen = serviceLabels.get(service["id"]);
+      if (seen !== void 0 && seen !== service["label"]) issue2(["sources", index, "service", "label"], `is "${service["label"]}", and ${service["id"]} says "${seen}" everywhere else`);
+      else serviceLabels.set(service["id"], service["label"]);
+    }
+    const scope2 = asObject(item2["scope"]);
+    const suggest = scope2 === void 0 ? void 0 : asObject(scope2["suggest"]);
+    const suggested = suggest?.["method"];
+    if (typeof suggested === "string") {
+      const declared = callable(suggested);
+      if (declared.problem !== void 0) issue2(["sources", index, "scope", "suggest", "method"], declared.problem);
+      else if (declared.method["class"] !== "read") issue2(["sources", index, "scope", "suggest", "method"], `"${suggested}" must be class read`);
+    }
+    for (const [detailIndex, entry] of objectList(item2["details"]).entries()) {
+      const detailMethod = entry["method"];
+      if (typeof detailMethod === "string") {
+        const declared = callable(detailMethod);
+        if (declared.problem !== void 0) issue2(["sources", index, "details", detailIndex, "method"], declared.problem);
+        else if (declared.method["class"] !== "read") issue2(["sources", index, "details", detailIndex, "method"], `"${detailMethod}" must be class read`);
+      }
+    }
+  }
+  const actionIds = /* @__PURE__ */ new Set();
+  const actionPreviews = /* @__PURE__ */ new Map();
+  const actionCommits = /* @__PURE__ */ new Map();
+  const actions = objectList(value["actions"]);
+  function form(schema, path, seen = /* @__PURE__ */ new Set()) {
+    if (!plain2(schema) || seen.has(schema)) return;
+    seen.add(schema);
+    for (const [key, field] of Object.entries(objectRecord(schema["properties"]))) {
+      const child = [...path, "properties", key];
+      const title = objectRecord(field)["title"];
+      if (typeof title !== "string" || !title.trim()) issue2([...child, "title"], "a rendered field needs a title");
+      form(field, child, seen);
+    }
+    for (const key of ["items", "additionalProperties", "if", "then", "else"]) form(schema[key], [...path, key], seen);
+    for (const key of ["allOf", "anyOf", "oneOf", "prefixItems"]) {
+      const branches = schema[key];
+      if (Array.isArray(branches)) branches.forEach((branch, i) => form(branch, [...path, key, i], seen));
+    }
+    for (const key of ["$defs", "definitions", "dependentSchemas", "patternProperties"]) {
+      for (const [id, branch] of Object.entries(objectRecord(schema[key]))) form(branch, [...path, key, id], seen);
+    }
+  }
+  for (const [index, item2] of actions.entries()) {
+    const id = item2["id"];
+    if (typeof id === "string") {
+      if (name !== void 0 && id.split(".")[0] !== name) issue2(["actions", index, "id"], `must begin with the plugin's name "${name}"`);
+      if (actionIds.has(id)) issue2(["actions", index, "id"], `"${id}" is declared twice`);
+      actionIds.add(id);
+    }
+    const preview = item2["preview"];
+    const commit2 = item2["commit"];
+    const owner = typeof id === "string" ? id : `actions[${index}]`;
+    if (typeof preview === "string" && preview === commit2) issue2(["actions", index, "commit"], "the commit must be a different method from the preview");
+    if (typeof preview === "string") {
+      const method = callable(preview);
+      if (method.problem !== void 0) issue2(["actions", index, "preview"], method.problem);
+      else if (method.method["class"] !== "read" || method.method["plans"] !== true) issue2(["actions", index, "preview"], "must name a read method with plans: true");
+      const owners = actionPreviews.get(preview) ?? [];
+      owners.push(owner);
+      actionPreviews.set(preview, owners);
+      if (owners.length > 1) issue2(["actions", index, "preview"], `"${preview}" is already the preview method of ${owners.slice(0, -1).join(", ")}, and each preview belongs to one action`);
+    }
+    if (typeof commit2 === "string") {
+      const method = callable(commit2);
+      if (method.problem !== void 0) issue2(["actions", index, "commit"], method.problem);
+      else {
+        if (method.method["commits"] !== preview) issue2(["actions", index, "commit"], "must name the declared commit for this preview");
+        if (method.method["class"] === "read") issue2(["actions", index, "commit"], "a commit for an action must not be class read");
+      }
+      const owners = actionCommits.get(commit2) ?? [];
+      owners.push(owner);
+      actionCommits.set(commit2, owners);
+      if (owners.length > 1) issue2(["actions", index, "commit"], `"${commit2}" is already the commit method of ${owners.slice(0, -1).join(", ")}, and each commit belongs to one action`);
+    }
+    if (typeof preview === "string" && typeof commit2 === "string") {
+      const committers = commitEdges.get(preview) ?? [];
+      if (committers.length > 0 && (committers.length !== 1 || committers[0] !== commit2)) {
+        issue2(["actions", index, "commit"], `must be the only method that commits ${preview}`);
+      }
+    }
+    if (item2["input"] !== void 0) for (const problem of jsonSchemaProblems(item2["input"], "input")) issue2(["actions", index, "input"], problem.replace(/^input: /, ""));
+    if (item2["output"] !== void 0) for (const problem of jsonSchemaProblems(item2["output"], "output")) issue2(["actions", index, "output"], problem.replace(/^output: /, ""));
+    form(item2["input"], ["actions", index, "input"]);
+    const undo = item2["undo"];
+    if (item2["reversible"] === true) {
+      if (typeof undo !== "string" || undo === id || !actions.some((other) => other["id"] === undo)) {
+        issue2(["actions", index, "undo"], "must reference another declared action");
+      }
+      if (Array.isArray(item2["effects"]) && item2["effects"].includes("irreversible")) {
+        issue2(["actions", index, "effects"], "a reversible action cannot be irreversible");
+      }
+    } else if (undo !== void 0) issue2(["actions", index, "undo"], "requires reversible: true");
+    const appliesTo = asObject(item2["appliesTo"]);
+    if (appliesTo !== void 0) {
+      const declared = objectList(value["sources"]).flatMap((source2) => typeof source2["id"] === "string" ? [source2["id"]] : []);
+      const prefixes = appliesTo["sources"];
+      if (Array.isArray(prefixes)) {
+        for (const [sourceIndex, prefix] of prefixes.entries()) {
+          if (typeof prefix !== "string") continue;
+          if (!declared.some((source2) => source2 === prefix || source2.startsWith(`${prefix}.`))) {
+            issue2(["actions", index, "appliesTo", "sources", sourceIndex], `"${prefix}" is not a declared source or a prefix of one`);
+          }
+        }
+      }
+      const actionInput = asObject(item2["input"]);
+      const inputProperties = actionInput === void 0 ? void 0 : asObject(actionInput["properties"]);
+      for (const [eventIndex, binding] of objectList(appliesTo["events"]).entries()) {
+        const kinds = [];
+        const kind = binding["kind"];
+        if (typeof kind === "string") kinds.push(kind);
+        else if (Array.isArray(kind)) {
+          for (const value2 of kind) if (typeof value2 === "string") kinds.push(value2);
+        }
+        if (Array.isArray(binding["kinds"])) {
+          for (const value2 of binding["kinds"]) if (typeof value2 === "string") kinds.push(value2);
+        }
+        for (const kindValue of kinds) {
+          if (kindValue.startsWith("x-") && name !== void 0 && !kindValue.startsWith(`x-${name}/`)) {
+            issue2(["actions", index, "appliesTo", "events", eventIndex, "kind"], `an extension kind must begin with x-${name}/`);
+          }
+        }
+        const mapped = asObject(binding["input"]) ?? {};
+        const genericInput = inputProperties === void 0 && actionInput?.["additionalProperties"] !== false;
+        for (const field of Object.keys(mapped)) {
+          if (inputProperties !== void 0 ? !Object.hasOwn(inputProperties, field) : !genericInput) {
+            issue2(["actions", index, "appliesTo", "events", eventIndex, "input", field], `"${field}" is not a declared property of the action's input schema`);
+          }
+        }
+        const promptField = binding["promptField"];
+        if (typeof promptField === "string") {
+          const property = inputProperties === void 0 ? void 0 : asObject(inputProperties[promptField]);
+          if (property === void 0) {
+            issue2(["actions", index, "appliesTo", "events", eventIndex, "promptField"], `"${promptField}" is not a property of the action's input schema`);
+          } else {
+            const type = property["type"];
+            const isString = type === "string" || Array.isArray(type) && type.includes("string");
+            if (!isString) issue2(["actions", index, "appliesTo", "events", eventIndex, "promptField"], `"${promptField}" must be a string input field for the person's own words`);
+          }
+          if (Object.hasOwn(mapped, promptField)) {
+            issue2(["actions", index, "appliesTo", "events", eventIndex, "promptField"], `"${promptField}" cannot also be filled from the event`);
+          }
+        }
+      }
+    }
+  }
+  return problems;
+}
+function pathText2(path) {
+  return path.map((part) => typeof part === "number" ? `[${part}]` : `.${String(part)}`).join("");
+}
+function rawValueProblems(value, path = [], active = /* @__PURE__ */ new Set()) {
+  if (value === void 0) return [`capabilities${pathText2(path)}: must be a JSON value`];
+  if (value === null) return [];
+  const kind = typeof value;
+  if (kind === "string" || kind === "boolean") return [];
+  if (kind === "number") {
+    return Number.isFinite(value) ? [] : [`capabilities${pathText2(path)}: must be a finite number`];
+  }
+  if (kind !== "object") return [`capabilities${pathText2(path)}: must be a JSON value`];
+  if (active.has(value)) return [`capabilities${pathText2(path)}: must not contain a cycle`];
+  const at = `capabilities${pathText2(path)}`;
+  active.add(value);
+  const problems = [];
+  try {
+    if (Array.isArray(value)) {
+      if (Object.getPrototypeOf(value) !== Array.prototype) return [`${at}: must be a plain JSON array`];
+      for (const key in value) {
+        if (!Object.hasOwn(value, key)) return [`${at}: must not inherit members from a prototype`];
+      }
+      for (const key of Reflect.ownKeys(value)) {
+        if (key === "length") continue;
+        if (typeof key !== "string" || !/^(?:0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length) {
+          return [`${at}: must be a plain JSON array`];
+        }
+      }
+      for (let index = 0; index < value.length; index++) {
+        const item2 = Object.getOwnPropertyDescriptor(value, String(index));
+        if (item2 === void 0 || !("value" in item2) || !item2.enumerable) {
+          problems.push(`${at}[${index}]: must be an own enumerable data member`);
+          continue;
+        }
+        problems.push(...rawValueProblems(item2.value, [...path, index], active));
+      }
+      return problems;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return [`${at}: must be a plain JSON object`];
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) {
+        problems.push(`${at}: must not inherit members from a prototype`);
+        break;
+      }
+    }
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== "string") {
+        problems.push(`${at}: must not have symbol keys`);
+        continue;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor === void 0 || !("value" in descriptor) || !descriptor.enumerable) {
+        problems.push(`${at}${pathText2([key])}: must be an own enumerable data member`);
+        continue;
+      }
+      if (key === "__proto__") {
+        problems.push(`${at}${pathText2([key])}: must not use the reserved key "__proto__"`);
+        continue;
+      }
+      problems.push(...rawValueProblems(descriptor.value, [...path, key], active));
+    }
+    return problems;
+  } finally {
+    active.delete(value);
+  }
+}
+function problemsOf2(error2) {
+  const problems = [];
+  const collect = (issues, base) => {
+    for (const issue2 of issues) {
+      if (issue2.code === "unrecognized_keys") {
+        for (const key of issue2.keys) problems.push(`capabilities${pathText2([...base, ...issue2.path, key])}: is not a key the manifest defines; app-only hints use x-<app>`);
+        continue;
+      }
+      if (issue2.code === "invalid_union" && Array.isArray(issue2.errors)) {
+        const branches = issue2.errors.map((branch) => {
+          const list2 = branch;
+          const deepest = list2.reduce((max, nested) => Math.max(max, nested.path.length + (nested.code === "unrecognized_keys" ? 1 : 0)), 0);
+          const specific = list2.some((nested) => nested.code !== "invalid_type" && nested.code !== "invalid_union");
+          return { list: list2, score: deepest * 2 + (specific ? 1 : 0) };
+        });
+        const best = branches.reduce((found, branch) => branch.score > found.score ? branch : found, { list: [], score: -1 });
+        if (best.list.length > 0 && best.score > 0) {
+          collect(best.list, [...base, ...issue2.path]);
+          continue;
+        }
+      }
+      problems.push(`capabilities${pathText2([...base, ...issue2.path])}: ${issue2.message}`);
+    }
+  };
+  collect(error2.issues, []);
+  return problems;
+}
+function checkManifest(value) {
+  if (!plain2(value)) return { ok: false, problems: ["capabilities: must be an object"] };
+  let rawProblems;
+  try {
+    rawProblems = rawValueProblems(value);
+  } catch (error2) {
+    const reason = error2 instanceof Error ? error2.message : "it is not a plain JSON value";
+    return { ok: false, problems: [`capabilities: must be a plain JSON value: ${reason}`] };
+  }
+  if (rawProblems.length > 0) return { ok: false, problems: rawProblems };
+  if (!Object.hasOwn(value, "version") || value["version"] !== MANIFEST_VERSION) {
+    return { ok: false, problems: [`capabilities.version: must be the number ${MANIFEST_VERSION}`] };
+  }
+  const fields = FIELDS;
+  const problems = [];
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(fields, key) && !EXTENSION_KEY.test(key)) {
+      problems.push(`capabilities.${key}: is not a key the manifest defines; app-only hints use x-<app>`);
+    }
+  }
+  const parsed = {};
+  for (const key of Object.keys(value)) if (EXTENSION_KEY.test(key)) parsed[key] = value[key];
+  for (const [key, field] of Object.entries(fields)) {
+    const raw = value[key];
+    if (raw === void 0) {
+      if (field.required) problems.push(`capabilities.${key}: Required`);
+      continue;
+    }
+    const result = field.schema.safeParse(raw);
+    if (result.success) parsed[key] = result.data;
+    else problems.push(...problemsOf2(result.error).map((problem) => `capabilities.${key}${problem.slice("capabilities".length)}`));
+  }
+  problems.push(...crossProblems(value, parsed));
+  if (problems.length === 0) {
+    try {
+      if (canonicalJson(value) !== canonicalJson(parsed)) {
+        problems.push("capabilities: validation changed the manifest value, so its canonical form must match the input exactly");
+      }
+    } catch (error2) {
+      const reason = error2 instanceof Error ? error2.message : "it cannot be represented as canonical JSON";
+      problems.push(`capabilities: validation could not compare the manifest value: ${reason}`);
+    }
+  }
+  return problems.length === 0 ? { ok: true, value: parsed } : { ok: false, problems };
+}
 
 // node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-WGX4OAFP.js
 var ALIAS_PATTERN = /^[a-z][a-z0-9]{0,31}$/;
@@ -11856,14 +12375,14 @@ var OAUTH_CLIENT_OPTIONS_SCHEMA = Object.freeze({
 var UTF8_ENCODER = new TextEncoder();
 
 // node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-QJNC7R2F.js
-var plain2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function shortfallOf(value) {
-  if (!plain2(value)) return void 0;
+  if (!plain3(value)) return void 0;
   const what = value["what"];
   const fix = value["fix"];
   if (typeof what !== "string" || what.trim() === "" || !SHORTFALL_FIXES.includes(fix)) return void 0;
   const signIn = value["signIn"];
-  if (signIn !== void 0 && !plain2(signIn)) return void 0;
+  if (signIn !== void 0 && !plain3(signIn)) return void 0;
   return { what: redactReason(what), fix, ...signIn === void 0 ? {} : { signIn } };
 }
 
@@ -12004,16 +12523,30 @@ var FAILED = {
   additionalProperties: false
 };
 
+// src/manifest.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+var file2 = JSON.parse(readFileSync2(new URL("../package.json", import.meta.url), "utf8"));
+if (typeof file2.name !== "string" || typeof file2.version !== "string") {
+  throw new Error("OPTIONS_INVALID: package.json names no package or version. Next step: add name and version to package.json.");
+}
+var checked = checkManifest(file2.capabilities);
+if (!checked.ok) {
+  throw new Error(`OPTIONS_INVALID: capabilities does not validate: ${checked.problems.join("; ")}. Next step: fix capabilities in package.json.`);
+}
+var packageName = file2.name;
+var version2 = file2.version;
+var manifest = checked.value;
+
 // src/budget.ts
-var READ_METHODS = /* @__PURE__ */ new Set(["status", "accounts_list", "probe"]);
-var PRE_DISPATCH_REFUSALS = /* @__PURE__ */ new Set(["PERMISSION_DENIED", "PLAN_INVALID", "PLAN_USED", "GRANT_INVALID", "INPUT_INVALID", "SCHEMA_VIOLATION"]);
+var PLAN_ROUTES = new Set(manifest.actions.map((action2) => action2.preview));
+var COMMIT_ROUTES = new Set(manifest.actions.map((action2) => action2.commit));
+var READ_ROUTES = new Set(
+  Object.entries(manifest.methods).filter(([name, row]) => !name.startsWith("mcp:") && row.class === "read" && row.plans !== true).map(([name]) => name)
+);
+var PRE_DISPATCH_REFUSALS = /* @__PURE__ */ new Set(["PERMISSION_DENIED", "PLAN_INVALID", "GRANT_INVALID", "INPUT_INVALID"]);
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var invalidOptions = (what) => new Error(`OPTIONS_INVALID: ${what}. Next step: pass an explicit non-negative whole-number limitCredits when creating the budgeted caller; there is no default cap.`);
 var budgetRefusal = (what, next) => new RegisterError(refusal("BUDGET_EXCEEDED", what, next));
-var methodBase = (method) => {
-  const dot = method.lastIndexOf(".");
-  return dot === -1 ? method : method.slice(dot + 1);
-};
 function creditBoundOf(answer) {
   if (!isRecord(answer)) return { bound: { problem: "the plan answer is not an object" } };
   const planId = typeof answer["planId"] === "string" && answer["planId"] !== "" ? answer["planId"] : void 0;
@@ -12060,14 +12593,13 @@ function createCreditBudgetedCaller(call, options) {
       return remaining;
     },
     async call(method, input = {}) {
-      const base = methodBase(method);
-      if (base.startsWith("plan_")) {
+      if (PLAN_ROUTES.has(method)) {
         const answer = await call(method, input);
-        const checked = creditBoundOf(answer);
-        if (checked.planId !== void 0) plans.set(checked.planId, checked.bound);
+        const checked2 = creditBoundOf(answer);
+        if (checked2.planId !== void 0) plans.set(checked2.planId, checked2.bound);
         return answer;
       }
-      if (base.startsWith("commit_")) {
+      if (COMMIT_ROUTES.has(method)) {
         const planId = typeof input["planId"] === "string" ? input["planId"] : "";
         if (planId === "") {
           throw budgetRefusal(
@@ -12102,7 +12634,7 @@ function createCreditBudgetedCaller(call, options) {
           const actual = reportedCreditsOf(answer);
           if (actual === void 0) return answer;
           if (actual <= ceiling) remaining += ceiling - actual;
-          else remaining = Math.max(0, remaining - (actual - ceiling));
+          else remaining -= actual - ceiling;
           return answer;
         } catch (error2) {
           const code = refusalCodeOf(error2);
@@ -12110,19 +12642,11 @@ function createCreditBudgetedCaller(call, options) {
           throw error2;
         }
       }
-      if (base.startsWith("mcp:")) {
-        throw budgetRefusal(
-          `the direct raw method ${method} has no reviewed plan cost to verify before dispatch`,
-          "Use the plugin's plan and commit route through this budgeted caller instead of a direct raw tool."
-        );
-      }
-      if (!READ_METHODS.has(base)) {
-        throw budgetRefusal(
-          `the method ${method} has no reviewed plan cost to verify under the configured credit restriction`,
-          "Call only status, accounts_list, probe, or a plan and commit through this budgeted caller."
-        );
-      }
-      return call(method, input);
+      if (READ_ROUTES.has(method)) return call(method, input);
+      throw budgetRefusal(
+        `the method ${method} is not one of the exact supported read, plan or commit routes for this configured credit restriction`,
+        "Call only the manifest's status, accounts_list, probe, or a preview and its commit through this budgeted caller; do not use prefixed, raw or unknown route names."
+      );
     }
   };
 }

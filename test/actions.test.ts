@@ -1868,6 +1868,11 @@ test("the credit budget caller fails closed on bypasses and distinguishes unknow
   for (const [method, input] of [
     ["mcp:tavily_search", { query: "raw bypass" }],
     ["tavily-work_tavily_search", { query: "raw alias bypass" }],
+    ["mcp:vendor.status", {}],
+    ["mcp:vendor.plan_extra", {}],
+    ["plan_unknown", {}],
+    ["plan_search_extra", {}],
+    ["tavily.plan_search", { query: "prefixed bypass" }],
     ["commit_search", {}],
     ["commit_search", { planId: "not-previewed" }],
     ["unknown_method", {}],
@@ -1877,6 +1882,74 @@ test("the credit budget caller fails closed on bypasses and distinguishes unknow
   }
   assert.equal(readCalls, 1, "only the allowed read reached the wrapped caller")
   assert.equal(guarded.remainingCredits(), 0)
+})
+
+test("the credit budget caller refunds only definitive pre-dispatch refusals and preserves overspend deficits across settlement order", async () => {
+  const definitive = new Set(["PERMISSION_DENIED", "PLAN_INVALID", "GRANT_INVALID", "INPUT_INVALID"])
+  for (const code of [
+    "PERMISSION_DENIED",
+    "PLAN_INVALID",
+    "GRANT_INVALID",
+    "INPUT_INVALID",
+    "SCHEMA_VIOLATION",
+    "PLAN_USED",
+    "UNAVAILABLE",
+    "NEEDS_SIGN_IN",
+    "RATE_LIMITED",
+    "TOO_LARGE",
+  ]) {
+    let calls = 0
+    const caller = createCreditBudgetedCaller(
+      async (method) => {
+        if (method === "plan_search") return { planId: `plan_${code}`, cost: { kind: "unknown", unit: "credits", limit: 2 } }
+        if (method === "commit_search") {
+          calls += 1
+          throw new Error(`${code}: synthetic commit failure`)
+        }
+        return {}
+      },
+      { limitCredits: 10 },
+    )
+    await caller.call("plan_search", { query: "refund policy" })
+    await assert.rejects(
+      () => caller.call("commit_search", { planId: `plan_${code}` }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error)
+        assert.match(error.message, new RegExp(`^${code}:`))
+        return true
+      },
+    )
+    assert.equal(calls, 1)
+    assert.equal(
+      caller.remainingCredits(),
+      definitive.has(code) ? 10 : 8,
+      `${code} ${definitive.has(code) ? "refunds the reserved ceiling as a definitive pre-dispatch refusal" : "keeps the reserved ceiling consumed as uncertain"}`,
+    )
+  }
+
+  const pending: Array<(answer: unknown) => void> = []
+  let serial = 0
+  const caller = createCreditBudgetedCaller(
+    async (method) => {
+      if (method === "plan_search") return { planId: `plan_${++serial}`, cost: { kind: "unknown", unit: "credits", limit: 2 } }
+      if (method === "commit_search") return await new Promise<unknown>((resolve) => void pending.push(resolve))
+      return {}
+    },
+    { limitCredits: 4 },
+  )
+  const first = (await caller.call("plan_search", { query: "first" })) as { readonly planId: string }
+  const second = (await caller.call("plan_search", { query: "second" })) as { readonly planId: string }
+  const firstCommit = caller.call("commit_search", { planId: first.planId })
+  const secondCommit = caller.call("commit_search", { planId: second.planId })
+  await Promise.resolve()
+  assert.equal(pending.length, 2, "two calls reserve the whole four-credit configured budget")
+  assert.equal(caller.remainingCredits(), 0)
+  pending[0]?.({ output: { usage: { credits: 3 } } })
+  await firstCommit
+  assert.equal(caller.remainingCredits(), -1, "the three-credit actual against a two-credit ceiling preserves a one-credit deficit instead of clamping to zero")
+  pending[1]?.({ output: { usage: { credits: 1 } } })
+  await secondCommit
+  assert.equal(caller.remainingCredits(), 0, "a later one-credit settlement against a two-credit ceiling reconciles the preserved deficit to zero")
 })
 
 test("an active host execution authority with an exact USD ceiling rejects all five unknown-price credit plans before any request, and fails closed with no ceiling", async () => {

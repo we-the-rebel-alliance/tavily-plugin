@@ -51,13 +51,16 @@ Tavily's plan, and the plugin shows the exact numeric `maxCredits` bound before 
 that chooses to enforce a budget can import the opt-in caller-side guard `createCreditBudgetedCaller` from
 `@we-the-rebel-alliance/tavily-plugin/budget` and configure its own `limitCredits`; there is no default cap. The guard
 records actual plan answers returned through it, compares the previewed numeric credit ceiling with its remaining
-simulated credits at the dispatch boundary before calling commit, refuses a plan not previewed through it or a direct
-raw/unknown method, and reconciles provider-reported credits after completion. It fails closed when the previewed
-`cost` has no verifiable numeric credit ceiling, including an unknown price without a numeric credit limit or a cost
-in another unit; a known credit limit with an unknown USD price remains enforceable in credits. Remaining simulated
-credits are local caller accounting for a test or host policy and are never the real Tavily account balance. If a host
-execution authority is active with an exact USD cost ceiling (`maxCostUsdMicros`), an unknown-price credit plan fails
-closed before dispatch because the repository has no verified USD price per credit. A newly advertised raw tool outside the
+simulated credits at the dispatch boundary before calling commit, and reconciles provider-reported credits after
+completion. It accepts only the manifest's exact supported read, plan and commit route names, so prefixed names, direct
+raw routes, an undeclared plan-like name and unknown methods are refused while the restriction is active. It fails closed when the
+previewed `cost` has no verifiable numeric credit ceiling, including an unknown price without a numeric credit limit or
+a cost in another unit; a known credit limit with an unknown USD price remains enforceable in credits. An overspend is
+kept as a negative remaining balance until later settlements reconcile it, and only definitive pre-dispatch refusals
+refund the reserved ceiling; `PLAN_USED`, `SCHEMA_VIOLATION` and other uncertain outcomes keep it consumed. Remaining
+simulated credits are local caller accounting for a test or host policy and are never the real Tavily account
+balance. If a host execution authority is active with an exact USD cost ceiling (`maxCostUsdMicros`), an unknown-price
+credit plan fails closed before dispatch because the repository has no verified USD price per credit. A newly advertised raw tool outside the
 five reviewed rows has no bounded route: it prompts freshly under `ask-changes`, is denied under `read-only`, and
 follows user rules under `all`. Declared input limits (`max_results`, `limit`, URL count and research file count) are
 schema bounds, not spending budgets, and are refused with `INPUT_INVALID` before any provider request when exceeded.
