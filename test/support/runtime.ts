@@ -133,6 +133,114 @@ export function fakeTools(options: FakeToolOptions = {}): FakeTools {
   } as unknown as FakeTools
 }
 
+/** One accepted job in the deterministic local metered provider double. */
+interface MeteredJob {
+  readonly id: string
+  readonly account: string
+  readonly server: string
+  readonly tool: string
+  readonly input: Readonly<Record<string, unknown>>
+  readonly credits: number
+}
+
+/** What one metered tool answers, including a job whose result settles only after the caller sees a timeout. */
+interface MeteredOutcome {
+  readonly answer?: unknown
+  readonly credits?: number
+  readonly lateTimeout?: boolean
+}
+
+/** A deterministic local metered stand-in: it counts accepted requests and settled simulated credit units. */
+interface MeteredTools extends ToolHost {
+  readonly accepted: readonly MeteredJob[]
+  readonly settled: readonly MeteredJob[]
+  readonly lateResults: readonly { readonly job: MeteredJob; readonly answer: unknown }[]
+  /** Accepted provider requests. */
+  readonly requests: number
+  /** Simulated credit units returned by settled provider results, including late results after a timeout. */
+  readonly units: number
+  /** The tools the host lists. */
+  listed(readonly: boolean): readonly string[]
+}
+
+interface MeteredToolOptions {
+  readonly outcomes?: Readonly<Record<string, MeteredOutcome>>
+  /** Newly advertised tools the provider lists but the plugin does not review. */
+  readonly extraTools?: readonly string[]
+}
+
+/** Read whole-number simulated credits from a synthetic response's `usage.credits`, or zero when absent. */
+function creditUnitsOf(answer: unknown): number {
+  if (typeof answer !== "object" || answer === null || Array.isArray(answer)) return 0
+  const usage = (answer as Record<string, unknown>)["usage"]
+  if (typeof usage !== "object" || usage === null || Array.isArray(usage)) return 0
+  const credits = (usage as Record<string, unknown>)["credits"]
+  return typeof credits === "number" && Number.isSafeInteger(credits) && credits >= 0 ? credits : 0
+}
+
+/**
+ * A deterministic local metered provider double over the same synthetic two-alias host and five vendor tools.
+ *
+ * Every accepted job gets a serial id and is counted once in `accepted`. A normal answer settles at once and adds
+ * its simulated credit units to `units`; `lateTimeout` rejects the caller as a timeout after accepting the job, then
+ * settles the late provider result on the next microtask so a test can count both the request and the unit of spend
+ * while proving the plugin never dispatches a second job. No provider is contacted.
+ */
+export function meteredTools(options: MeteredToolOptions = {}): MeteredTools {
+  const accepted: MeteredJob[] = []
+  const settled: MeteredJob[] = []
+  const lateResults: { readonly job: MeteredJob; readonly answer: unknown }[] = []
+  const outcomes = options.outcomes ?? {}
+  const advertised = [...TOOLS, ...(options.extraTools ?? [])]
+  const servers = [["tavily-work", "work"], ["tavily-personal", "personal"], ["tavily", "default"]] as const
+  let serial = 0
+  const list = async () =>
+    servers.flatMap(([server, alias]) =>
+      advertised.map((tool) => ({
+        id: `${server}_${tool}`,
+        name: tool,
+        description: "A synthetic metered Tavily tool.",
+        input: { type: "object" },
+        execute: async (input: unknown) => {
+          const outcome = outcomes[tool]
+          const answer = outcome?.answer ?? DEFAULT_ANSWERS[tool] ?? { tool, synthetic: true }
+          const credits = outcome?.credits ?? creditUnitsOf(answer)
+          const job: MeteredJob = {
+            id: `metered_${++serial}`,
+            account: alias,
+            server,
+            tool,
+            input: (input ?? {}) as Readonly<Record<string, unknown>>,
+            credits,
+          }
+          accepted.push(job)
+          if (outcome?.lateTimeout === true) {
+            queueMicrotask(() => {
+              lateResults.push({ job, answer })
+              settled.push(job)
+            })
+            throw Object.assign(new Error("the provider accepted the job and the reply timed out"), { name: "TimeoutError" })
+          }
+          settled.push(job)
+          return { output: answer, content: [{ type: "text" as const, text: JSON.stringify(answer) }] }
+        },
+      })),
+    )
+  return {
+    accepted,
+    settled,
+    lateResults,
+    list,
+    get requests() {
+      return accepted.length
+    },
+    get units() {
+      return settled.reduce((total, job) => total + job.credits, 0)
+    },
+    listed: () => [...advertised],
+  } as unknown as MeteredTools
+}
+
 /** The default synthetic host's rules: agent base allow plus fenced sessions for preview and commit. */
 const PLUGIN_NAME = manifest.plugin.name
 const PLAN_METHODS = Object.keys(manifest.methods).filter((method) => method.startsWith("plan_"))

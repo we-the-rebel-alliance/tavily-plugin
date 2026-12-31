@@ -25,7 +25,7 @@ import { handlersFor, type HandlerRuntime } from "../src/handlers/index.ts"
 import { manifest, packageName } from "../src/manifest.ts"
 import type { ToolHost } from "../src/provider/tools.ts"
 import { MCP_ROUTES, mcpRoutesFor } from "../src/mcp-routes.ts"
-import { fakeTools, OPTIONS, refusalOfCall, run, runtimeFor, type EffectOf } from "./support/runtime.ts"
+import { fakeTools, meteredTools, OPTIONS, refusalOfCall, run, runtimeFor, type EffectOf } from "./support/runtime.ts"
 
 /** Keep the plugin-local execution journal inside a fresh temp directory for this test process. */
 const dataRoot = mkdtempSync(join(tmpdir(), "tavily-actions-data-"))
@@ -773,7 +773,11 @@ interface Harness {
 }
 
 /** Register the handlers with a fake host: the real `register`, so plans are minted and refused as they would be. */
-async function registerHarness(runtime = paidRuntime(), options: Readonly<Record<string, unknown>> = { ...OPTIONS, access: "all" }): Promise<Harness> {
+async function registerHarness(
+  runtime = paidRuntime(),
+  options: Readonly<Record<string, unknown>> = { ...OPTIONS, access: "all" },
+  permissionOptions?: { readonly decline?: (action: string) => boolean },
+): Promise<Harness> {
   const tools = new Map<string, { execute(input: unknown, context: unknown): Promise<{ output: unknown }> }>()
   const assertions: { readonly action?: string; readonly metadata?: { readonly required?: unknown; readonly input?: unknown }; readonly save?: unknown }[] = []
   const evaluateHooks: ((event: GuardEvent) => void | Promise<void>)[] = []
@@ -810,6 +814,9 @@ async function registerHarness(runtime = paidRuntime(), options: Readonly<Record
       // The host's own check: the agent's rules, which are the access rules `register` generated for this level.
       async assert(input: { readonly action: string; readonly resources: readonly string[]; readonly metadata?: { readonly required?: unknown; readonly input?: unknown }; readonly save?: unknown }) {
         assertions.push(input)
+        if (permissionOptions?.decline?.(input.action) === true) {
+          throw new Error(`Permission.BlockedError: ${input.action} was declined by the person`)
+        }
         for (const resource of input.resources) {
           if (evaluate(agents[0]?.permissions ?? [], input.action, resource) === "deny") {
             throw new Error(`Permission.BlockedError: ${input.action} is denied for ${resource}`)
@@ -1546,61 +1553,259 @@ test("the manifest's aliases resolve for every action, so a commit's account is 
   )
 })
 
-test("an unknown vendor tool follows the access level: ask-changes asks, read-only refuses, and all follows the rules", async () => {
-  const eventFor = (callId: string): GuardEvent => ({
+test("supported and newly advertised unknown vendor tools follow the selected access authority", async () => {
+  const eventFor = (tool: string, callId: string): GuardEvent => ({
     sessionID: "example-session",
     agent: "build",
-    action: "tavily-work_example_unknown_tool",
+    action: `tavily-work_${tool}`,
     resources: ["*"],
     metadata: {},
     effect: "allow",
     source: { type: "tool", messageID: "example-msg", id: callId },
   })
-  for (const access of ["ask-changes", "all", "read-only"] as const) {
-    const harness = await registerHarness(paidRuntime(), { ...OPTIONS, access })
-    try {
-      if (access === "read-only") {
-        for (const callId of ["example-call-1", "example-call-2"]) {
-          const event = eventFor(callId)
-          await harness.evaluate(event)
-          assert.equal(event.effect, "deny", `read-only ${callId} is refused`)
-        }
-        continue
-      }
-      for (const callId of ["example-call-1", "example-call-2"]) {
-        const event = eventFor(callId)
-        await harness.evaluate(event)
-        if (access === "ask-changes") {
-          assert.equal(event.effect, "ask", `${access} ${callId} asks`)
-          assert.equal(event.metadata?.["required"], true, `${access} ${callId} requires a fresh answer`)
+  for (const tool of ["tavily_search", "tavily_new_tool"]) {
+    for (const access of ["ask-changes", "all", "read-only"] as const) {
+      const metered = meteredTools({ extraTools: ["tavily_new_tool"] })
+      const runtime = paidRuntime({ tool: metered })
+      const harness = await registerHarness(runtime, { ...OPTIONS, access })
+      try {
+        assert.ok((await runtime.tool.list()).some((entry) => entry.name === "tavily_new_tool"), "the metered local double advertises the unknown tool")
+        const action = `tavily-work_${tool}`
+        const route = harness.allowance.routeFor(action)
+        assert.equal(harness.allowance.allows("call_direct", action), false, `${action} is never directly allowed through the inner allowance`)
+        if (tool === "tavily_search") assert.match(route?.plan ?? "", /^plan_/, "a reviewed tool has a bounded plan route")
+        else assert.equal(route, undefined, "a newly advertised unknown tool has no bounded route")
+        if (access === "read-only") {
+          for (const callId of ["example-call-1", "example-call-2"]) {
+            const event = eventFor(tool, callId)
+            await harness.evaluate(event)
+            assert.equal(event.effect, "deny", `read-only refuses ${tool} on ${callId}`)
+          }
         } else {
-          assert.equal(event.effect, "allow", "allow-by-default lets the user's rules decide")
-          assert.equal(event.metadata?.["required"], undefined)
+          for (const callId of ["example-call-1", "example-call-2"]) {
+            const event = eventFor(tool, callId)
+            await harness.evaluate(event)
+            if (access === "ask-changes") {
+              assert.equal(event.effect, "ask", `${access} asks for ${tool} on ${callId}`)
+              assert.equal(event.metadata?.["required"], true, `${access} ${tool} ${callId} requires a fresh answer`)
+            } else if (tool === "tavily_search") {
+              assert.equal(event.effect, "allow", "the reviewed tool follows the allow rule under all")
+              assert.equal(event.metadata?.["required"], undefined)
+            } else {
+              assert.equal(event.effect, "allow", "an unknown tool under all follows the user's rules and never gains a route")
+              assert.equal(event.metadata?.["required"], undefined)
+            }
+          }
         }
+        assert.equal(metered.requests, 0, "permission classification emits no provider request")
+        assert.equal(metered.units, 0, "permission classification spends no simulated unit")
+      } finally {
+        await harness.dispose()
       }
+    }
+  }
+})
+
+test("every action accepts its declared input limit below and at the bound, refuses above it, and emits no provider request when over the bound", async () => {
+  const boundaries = [
+    {
+      name: "search",
+      plan: "plan_search",
+      commit: "commit_search",
+      credits: 1,
+      input: (count: number): Record<string, unknown> => ({ account: "work", query: "limit-boundary", max_results: count }),
+    },
+    {
+      name: "extract",
+      plan: "plan_extract",
+      commit: "commit_extract",
+      credits: 1,
+      input: (count: number): Record<string, unknown> => ({ account: "work", urls: Array.from({ length: count }, (_, index) => `https://example.com/page-${index}`) }),
+    },
+    {
+      name: "map",
+      plan: "plan_map",
+      commit: "commit_map",
+      credits: 1,
+      input: (count: number): Record<string, unknown> => ({ account: "work", url: "https://example.com/", limit: count }),
+    },
+    {
+      name: "crawl",
+      plan: "plan_crawl",
+      commit: "commit_crawl",
+      credits: 2,
+      input: (count: number): Record<string, unknown> => ({ account: "work", url: "https://example.com/", limit: count }),
+    },
+    {
+      name: "research files",
+      plan: "plan_research",
+      commit: "commit_research",
+      credits: 4,
+      input: (count: number): Record<string, unknown> => ({
+        account: "work",
+        input: "limit-boundary",
+        model: "mini",
+        files: Array.from({ length: count }, (_, index) => ({ name: `file-${index}.txt`, data: "aGVsbG8=" })),
+      }),
+    },
+  ] as const
+  for (const entry of boundaries) {
+    const metered = meteredTools()
+    const harness = await registerHarness(paidRuntime({ tool: metered }))
+    try {
+      const below = await harness.call(entry.plan, entry.input(entry.name === "research files" ? 4 : entry.name === "search" || entry.name === "extract" ? 19 : 499))
+      assert.equal(typeof (below as { planId?: unknown }).planId, "string", `${entry.name} accepts one below the bound`)
+      const at = (await harness.call(entry.plan, entry.input(entry.name === "research files" ? 5 : entry.name === "search" || entry.name === "extract" ? 20 : 500))) as { readonly planId: string }
+      assert.equal(typeof at.planId, "string", `${entry.name} accepts exactly at the bound`)
+      await assert.rejects(
+        () => harness.call(entry.plan, entry.input(entry.name === "research files" ? 6 : entry.name === "search" || entry.name === "extract" ? 21 : 501)),
+        /^Error: INPUT_INVALID:/,
+        `${entry.name} refuses one above the bound`,
+      )
+      assert.equal(metered.requests, 0, `${entry.name} over-bound refusal emits zero provider requests`)
+      assert.equal(metered.units, 0, `${entry.name} over-bound refusal emits zero simulated credits`)
+      const committed = (await harness.call(entry.commit, { planId: at.planId })) as Committed
+      assert.equal(metered.requests, 1, `${entry.name} at-bound commit runs once`)
+      assert.equal(metered.units, entry.credits, `${entry.name} at-bound commit settles its one provider result`)
+      assert.equal(committed.output.account, "work")
     } finally {
       await harness.dispose()
     }
   }
 })
 
-test("a call above a declared input limit is refused and sends nothing to the provider", async () => {
-  const runtime = paidRuntime()
-  const tools = runtime.tool as unknown as { readonly calls: readonly unknown[] }
-  const harness = await registerHarness(runtime)
-  try {
-    const tooHigh: readonly (readonly [string, Readonly<Record<string, unknown>>])[] = [
-      ["plan_search", { account: "work", query: "example-query", max_results: 21 }],
-      ["plan_map", { account: "work", url: "https://example.com/", limit: 501 }],
-      ["plan_crawl", { account: "work", url: "https://example.com/", limit: 501 }],
-      ["plan_extract", { account: "work", urls: Array.from({ length: 21 }, (_, index) => `https://example.com/page-${index}`) }],
-    ]
-    for (const [method, input] of tooHigh) {
-      await assert.rejects(() => harness.call(method, input), /^Error: INPUT_INVALID:/, `${method} refuses over-limit input`)
+test("all five metered routes return the exact provider answers and units, and a restarted registration replays citations without a new request", async () => {
+  const answers: Readonly<Record<string, unknown>> = {
+    tavily_search: {
+      results: [
+        { title: "Synthetic Alpha", url: "https://example.com/alpha", content: "Synthetic alpha excerpt.", score: 0.9 },
+        { title: "Synthetic Beta", url: "https://example.com/beta", content: "Synthetic beta excerpt.", score: 0.7 },
+      ],
+      response_time: 0.2,
+      usage: { credits: 1 },
+    },
+    tavily_extract: { results: [{ url: "https://example.com/page", raw_content: "Synthetic page text." }], failed_results: [], usage: { credits: 1 } },
+    tavily_map: { base_url: "https://example.com/", results: ["https://example.com/a", "https://example.com/b"], usage: { credits: 2 } },
+    tavily_crawl: {
+      base_url: "https://example.com/",
+      results: [{ url: "https://example.com/a", raw_content: "Synthetic page text." }],
+      usage: { credits: 3 },
+    },
+    tavily_research: {
+      content: "Synthetic synthesis citing the original sources.",
+      sources: [
+        { title: "Synthetic One", url: "https://example.com/one" },
+        { title: "Synthetic Two", url: "https://example.com/two" },
+      ],
+      usage: { credits: 4 },
+    },
+  }
+  const units: Readonly<Record<string, number>> = {
+    tavily_search: 1,
+    tavily_extract: 1,
+    tavily_map: 2,
+    tavily_crawl: 3,
+    tavily_research: 4,
+  }
+  let researchPlanId = ""
+  let researchCommitted: Committed | undefined
+  for (const action of ACTIONS) {
+    const metered = meteredTools({ outcomes: { [action.tool]: { answer: answers[action.tool] } } })
+    const harness = await registerHarness(paidRuntime({ tool: metered }))
+    try {
+      const preview = (await harness.call(action.plan, { ...ACTION_VALUES[action.id as keyof typeof ACTION_VALUES], account: "work" })) as Preview & { readonly planId: string }
+      assert.equal(metered.requests, 0, `${action.id} preview emits no request`)
+      assert.equal(metered.units, 0, `${action.id} preview emits no simulated credit`)
+      const committed = (await harness.call(action.commit, { planId: preview.planId })) as Committed
+      assert.equal(metered.requests, 1, `${action.id} commit emits one request`)
+      assert.equal(metered.units, units[action.tool], `${action.id} commit settles its exact units`)
+      assert.deepEqual(committed.output.result, answers[action.tool], `${action.id} returns the provider answer exactly`)
+      assert.equal(committed.output.usage.credits, units[action.tool])
+      assert.equal(committed.output.usage.withinBound, true)
+      const replay = (await harness.call(action.commit, { planId: preview.planId })) as Committed
+      assert.deepEqual(replay, committed, `${action.id} same-plan replay answers the first result`)
+      assert.equal(metered.requests, 1, `${action.id} same-plan replay emits no second request`)
+      assert.equal(metered.units, units[action.tool], `${action.id} same-plan replay emits no extra simulated credit`)
+      if (action.id === "tavily.research") {
+        researchPlanId = preview.planId
+        researchCommitted = committed
+      }
+    } finally {
+      await harness.dispose()
     }
-    assert.equal(tools.calls.length, 0)
+  }
+  assert.ok(researchCommitted !== undefined, "the research action committed")
+  const restartedMetered = meteredTools({ outcomes: { tavily_research: { answer: answers["tavily_research"] } } })
+  const restarted = await registerHarness(paidRuntime({ tool: restartedMetered }))
+  try {
+    const replayed = (await restarted.call("commit_research", { planId: researchPlanId })) as Committed
+    assert.deepEqual(replayed, researchCommitted, "the restarted registration replays the same answer")
+    assert.deepEqual(
+      (replayed.output.result as { readonly sources: readonly unknown[] }).sources,
+      (answers["tavily_research"] as { readonly sources: readonly unknown[] }).sources,
+      "the original citations survive a fresh registration and journal reopen",
+    )
+    assert.equal(restartedMetered.requests, 0, "a restarted replay emits no provider request")
+    assert.equal(restartedMetered.units, 0, "a restarted replay emits no simulated credit")
   } finally {
-    await harness.dispose()
+    await restarted.dispose()
+  }
+})
+
+test("a declined commit spends nothing, and a completed plan replay never adds a request or simulated unit", async () => {
+  const declinedMetered = meteredTools()
+  const declined = await registerHarness(paidRuntime({ tool: declinedMetered }), { ...OPTIONS, access: "ask-changes" }, { decline: (action) => action.startsWith("tavily.commit_") })
+  try {
+    const preview = (await declined.call("plan_research", { account: "work", input: "declined synthetic task", model: "mini" })) as { readonly planId: string }
+    await assert.rejects(() => declined.call("commit_research", { planId: preview.planId }), /Permission\.BlockedError|PERMISSION_DENIED/)
+    assert.equal(declinedMetered.requests, 0, "a declined commit emits zero provider requests")
+    assert.equal(declinedMetered.units, 0, "a declined commit spends zero simulated credits")
+  } finally {
+    await declined.dispose()
+  }
+  const approvedMetered = meteredTools()
+  const approved = await registerHarness(paidRuntime({ tool: approvedMetered }), { ...OPTIONS, access: "ask-changes" })
+  try {
+    const preview = (await approved.call("plan_research", { account: "work", input: "approved synthetic task", model: "mini" })) as { readonly planId: string }
+    const committed = (await approved.call("commit_research", { planId: preview.planId })) as Committed
+    assert.equal(approvedMetered.requests, 1)
+    assert.equal(approvedMetered.units, 4)
+    const replay = (await approved.call("commit_research", { planId: preview.planId })) as Committed
+    assert.deepEqual(replay, committed)
+    assert.equal(approvedMetered.requests, 1, "same-plan replay emits no extra provider request")
+    assert.equal(approvedMetered.units, 4, "same-plan replay spends no extra simulated unit")
+  } finally {
+    await approved.dispose()
+  }
+})
+
+test("a lost reply after one accepted job on any of the five tools stays uncertain, counts the late result, and never dispatches a second job", async () => {
+  for (const action of ACTIONS) {
+    const metered = meteredTools({ outcomes: { [action.tool]: { lateTimeout: true } } })
+    const { host, installed, grantFor, registration } = await actFixture({ tool: metered })
+    try {
+      const preview = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "preview", input: ACTION_VALUES[action.id as keyof typeof ACTION_VALUES] })
+      assert.equal(preview.ok, true, preview.ok ? "" : `${action.id}: ${preview.failure.message}`)
+      if (!preview.ok || preview.phase !== "preview") continue
+      assert.equal(metered.requests, 0)
+      const first = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+      assert.equal(first.ok, false, `${action.id} lost reply is not reported as success`)
+      if (!first.ok) assert.equal(first.failure.code, "UNAVAILABLE", `${action.id} lost reply is UNAVAILABLE`)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      const accepted = metered.accepted[0]
+      assert.equal(metered.requests, 1, `${action.id} accepted exactly one job`)
+      assert.ok(accepted !== undefined && accepted.credits >= 1, `${action.id} assigned simulated units to the accepted job`)
+      assert.equal(metered.lateResults.length, 1, `${action.id} late result arrived once after the timeout`)
+      assert.equal(metered.units, accepted?.credits, `${action.id} counts the late result's simulated units once`)
+      const replay = await act(host, { installed, action: action.id, grant: grantFor(action.id, "work"), consumer: "consumer:test", phase: "commit", planId: preview.preview.planId })
+      assert.equal(replay.ok, false, `${action.id} replay after uncertainty is refused`)
+      if (!replay.ok) assert.equal(replay.failure.code, "PLAN_USED", `${action.id} uncertain plan is consumed`)
+      assert.equal(metered.requests, 1, `${action.id} replay issues no second job`)
+      assert.equal(metered.units, accepted?.credits, `${action.id} replay adds no simulated unit`)
+      assert.equal(metered.lateResults.length, 1, `${action.id} replay produces no second late result`)
+    } finally {
+      await registration.dispose()
+    }
   }
 })
 

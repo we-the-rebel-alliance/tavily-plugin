@@ -45,8 +45,12 @@ and `commit_*` pair on plain OpenCode through the contract's permission rules: a
 freshly under `ask-changes` with `metadata: { required: true, input }` and no saved answer, denied under `read-only`,
 with an explicit user rule or manifest `effect: "deny"` always applying. Every paid action previews its Tavily credits
 before commit. Because `all` forces no prompt, show the preview and get the
-person's agreement before committing. The plugin sets no local limit and cannot read the balance; it shows the exact
-numeric `maxCredits` bound before the person decides.
+person's agreement before committing. The plugin sets no local spending limit and cannot read the balance, so it cannot
+refuse a spend budget before dispatch; the person's budget is Tavily's plan, and the plugin shows the exact numeric
+`maxCredits` bound before the person decides. A newly advertised raw tool outside the five reviewed rows has no bounded
+route: it prompts freshly under `ask-changes`, is denied under `read-only`, and follows user rules under `all`. Declared
+input limits (`max_results`, `limit`, URL count and research file count) are refused with `INPUT_INVALID` before any
+provider request when exceeded.
 
 The preview writes nothing, calls neither Tavily nor its MCP server, and answers the exact call, the account it bills,
 what changes and a structured `cost` object: `kind: "provider-credits"`, `unit: "credits"`, a numeric `maxCredits`
