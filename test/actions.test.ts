@@ -21,6 +21,7 @@ import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { inlineOutputSchema } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { COMMIT_INPUT, createHostRegistration, createMcpActionAllowance, methodEntries, PLAN_OUTPUT, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
+import { createCreditBudgetedCaller } from "../src/budget.ts"
 import { ACTIONS, ACTION_INPUTS, ACTION_OUTPUT } from "../src/handlers/actions.ts"
 import { handlersFor, type HandlerRuntime } from "../src/handlers/index.ts"
 import { manifest, packageName } from "../src/manifest.ts"
@@ -1736,36 +1737,16 @@ test("every action accepts its declared input limit below and at the bound, refu
   }
 })
 
-/** A caller/host budget gate over the plugin's documented preview cost; it reads no account balance. */
-function authorizeRemainingCredits(
-  preview: Preview,
-  remainingCredits: number,
-): { readonly ok: true } | { readonly ok: false; readonly code: "BUDGET_EXCEEDED"; readonly message: string } {
-  const cost: unknown = preview.cost
-  if (typeof cost !== "object" || cost === null || Array.isArray(cost)) {
-    return { ok: false, code: "BUDGET_EXCEEDED", message: "the previewed credit ceiling is unverifiable; refusing before commit" }
-  }
-  const held = cost as Record<string, unknown>
-  if (
-    held["kind"] !== "unknown" ||
-    held["unit"] !== "credits" ||
-    typeof held["limit"] !== "number" ||
-    !Number.isFinite(held["limit"]) ||
-    held["limit"] < 0
-  ) {
-    return { ok: false, code: "BUDGET_EXCEEDED", message: "the previewed credit ceiling is unverifiable; refusing before commit" }
-  }
-  if (held["limit"] > remainingCredits) {
-    return {
-      ok: false,
-      code: "BUDGET_EXCEEDED",
-      message: `the previewed ${String(held["limit"])} credit ceiling exceeds the caller's remaining simulated budget ${remainingCredits}`,
-    }
-  }
-  return { ok: true }
-}
-
-test("a caller-enforced remaining simulated credit budget allows below and equal ceilings, refuses below the ceiling before commit with zero provider requests, and fails closed on an unverifiable bound", async () => {
+test("the exported opt-in credit budget caller enforces a configured restriction at the dispatch boundary for all five actions and has no default cap", async () => {
+  assert.throws(
+    () => createCreditBudgetedCaller(async () => ({}), {} as never),
+    /OPTIONS_INVALID: .*no default cap/i,
+    "creating the caller without a configured limit refuses instead of applying a default cap",
+  )
+  assert.throws(
+    () => createCreditBudgetedCaller(async () => ({}), { limitCredits: -1 }),
+    /OPTIONS_INVALID: .*limitCredits/i,
+  )
   const operations = [
     { id: "tavily.search", plan: "plan_search", commit: "commit_search", ceiling: 1, input: { query: "budget boundary", search_depth: "basic" } },
     { id: "tavily.extract", plan: "plan_extract", commit: "commit_extract", ceiling: 1, input: { urls: ["https://example.com/page"], extract_depth: "basic" } },
@@ -1774,34 +1755,53 @@ test("a caller-enforced remaining simulated credit budget allows below and equal
     { id: "tavily.research", plan: "plan_research", commit: "commit_research", ceiling: 110, input: { input: "Budget boundary research task", model: "mini" } },
   ] as const
   for (const operation of operations) {
-    for (const [position, remaining, allowed] of [
+    for (const [position, configuredLimit, allowed] of [
       ["below", operation.ceiling - 1, false],
       ["at", operation.ceiling, true],
       ["above", operation.ceiling + 1, true],
     ] as const) {
       const metered = meteredTools()
       const harness = await registerHarness(paidRuntime({ tool: metered }))
+      const caller = createCreditBudgetedCaller((method, input) => harness.call(method, input), { limitCredits: configuredLimit })
       try {
-        const preview = (await harness.call(operation.plan, { ...operation.input, account: "work" })) as Preview & { readonly planId: string }
+        const preview = (await caller.call(operation.plan, { ...operation.input, account: "work" })) as Preview & { readonly planId: string }
         assert.equal(preview.cost.kind, "unknown", `${operation.id} preview is an unknown-price cost`)
         assert.equal(preview.cost.unit, "credits", `${operation.id} preview is in credits`)
         assert.equal(preview.cost.limit, operation.ceiling, `${operation.id} preview states its accurate known ceiling`)
-        const decision = authorizeRemainingCredits(preview, remaining)
         if (!allowed) {
-          assert.equal(decision.ok, false, `${operation.id} ${position} remaining budget is refused before commit`)
-          if (!decision.ok) assert.equal(decision.code, "BUDGET_EXCEEDED")
-          assert.equal(metered.requests, 0, `${operation.id} ${position} remaining budget emits zero provider requests`)
-          assert.equal(metered.units, 0, `${operation.id} ${position} remaining budget spends zero simulated credits`)
+          const refused = await refusalOfCall(() => caller.call(operation.commit, { planId: preview.planId }))
+          assert.equal(refused?.code, "BUDGET_EXCEEDED", `${operation.id} ${position} configured limit refuses before dispatch`)
+          assert.match(refused?.message ?? "", /exceeds the remaining simulated credit budget/i)
+          assert.equal(caller.remainingCredits(), configuredLimit, `${operation.id} ${position} refusal keeps the configured budget intact`)
+          assert.equal(metered.requests, 0, `${operation.id} ${position} configured limit emits zero provider requests`)
+          assert.equal(metered.units, 0, `${operation.id} ${position} configured limit spends zero simulated credits`)
         } else {
-          assert.equal(decision.ok, true, `${operation.id} ${position} remaining budget is allowed`)
-          const committed = (await harness.call(operation.commit, { planId: preview.planId })) as Committed
-          assert.equal(metered.requests, 1, `${operation.id} ${position} remaining budget commits once`)
+          const committed = (await caller.call(operation.commit, { planId: preview.planId })) as Committed
+          assert.equal(metered.requests, 1, `${operation.id} ${position} configured limit commits once`)
           assert.equal(committed.output.tool, operation.plan.replace("plan_", "tavily_"), `${operation.id} commits its vendor tool`)
+          assert.equal(caller.remainingCredits(), configuredLimit - committed.output.usage.credits, `${operation.id} ${position} reconciles the provider-reported credits from the configured budget`)
         }
       } finally {
         await harness.dispose()
       }
     }
+  }
+})
+
+test("the credit budget caller fails closed on bypasses and distinguishes unknown-price cost shapes with and without a credit ceiling", async () => {
+  const metered = meteredTools()
+  const runtime = paidRuntime({ tool: metered })
+  const harness = await registerHarness(runtime)
+  try {
+    const unwrapped = (await harness.call("plan_search", { account: "work", query: "unwrapped plan", search_depth: "basic" })) as Preview & { readonly planId: string }
+    const caller = createCreditBudgetedCaller((method, input) => harness.call(method, input), { limitCredits: 5 })
+    const bypass = await refusalOfCall(() => caller.call("commit_search", { planId: unwrapped.planId }))
+    assert.equal(bypass?.code, "BUDGET_EXCEEDED", "a plan not previewed through the budget caller is refused")
+    assert.match(bypass?.message ?? "", /not previewed through this budgeted caller/i)
+    assert.equal(metered.requests, 0, "the bypass attempt emits zero provider requests")
+    assert.equal(caller.remainingCredits(), 5)
+  } finally {
+    await harness.dispose()
   }
 
   const unverifiable: readonly unknown[] = [
@@ -1810,24 +1810,73 @@ test("a caller-enforced remaining simulated credit budget allows below and equal
     {},
     { kind: "unknown", unit: "credits" },
     { kind: "unknown", unit: "credits", limit: Number.NaN },
+    { kind: "unknown", unit: "credits", limit: Number.POSITIVE_INFINITY },
     { kind: "unknown", unit: "credits", limit: -1 },
+    { kind: "unknown", unit: "credits", limit: 1.5 },
     { kind: "unknown", unit: "dollars", limit: 1 },
     { kind: "usd", unit: "credits", limit: 1 },
+    { usd_micros: 100 },
   ]
-  const metered = meteredTools()
-  const runtime = paidRuntime({ tool: metered })
-  const harness = await registerHarness(runtime)
-  try {
-    const preview = (await harness.call("plan_search", { account: "work", query: "unverifiable bound", search_depth: "basic" })) as Preview & { readonly planId: string }
-    for (const cost of unverifiable) {
-      const decision = authorizeRemainingCredits({ ...preview, cost } as unknown as Preview, 1000)
-      assert.equal(decision.ok, false, `an unverifiable preview cost ${JSON.stringify(cost)} fails closed while the budget restriction is active`)
-      if (!decision.ok) assert.equal(decision.code, "BUDGET_EXCEEDED")
-      assert.equal(metered.requests, 0, "an unverifiable bound refuses with zero provider requests")
-    }
-  } finally {
-    await harness.dispose()
+  for (const cost of unverifiable) {
+    let dispatched = 0
+    const caller = createCreditBudgetedCaller(
+      async (method) => {
+        if (method === "plan_search") return { planId: "plan_unverifiable", cost }
+        if (method === "commit_search") {
+          dispatched += 1
+          return { output: { usage: { credits: 0 } } }
+        }
+        return {}
+      },
+      { limitCredits: 10 },
+    )
+    await caller.call("plan_search", { query: "unverifiable" })
+    const refused = await refusalOfCall(() => caller.call("commit_search", { planId: "plan_unverifiable" }))
+    assert.equal(refused?.code, "BUDGET_EXCEEDED", `cost ${JSON.stringify(cost)} fails closed under the credit budget`)
+    assert.match(refused?.message ?? "", /unverifiable/i)
+    assert.equal(dispatched, 0, `cost ${JSON.stringify(cost)} dispatches nothing`)
+    assert.equal(caller.remainingCredits(), 10)
   }
+
+  let dispatched = 0
+  const exactCreditCeiling = createCreditBudgetedCaller(
+    async (method) => {
+      if (method === "plan_search") return { planId: "plan_unknown_price", cost: { kind: "unknown", unit: "credits", limit: 2, note: "USD price unknown" } }
+      if (method === "commit_search") {
+        dispatched += 1
+        return { output: { usage: { credits: 1 } } }
+      }
+      return {}
+    },
+    { limitCredits: 2 },
+  )
+  await exactCreditCeiling.call("plan_search", { query: "unknown price with known credit ceiling" })
+  const committed = await exactCreditCeiling.call("commit_search", { planId: "plan_unknown_price" })
+  assert.deepEqual(committed, { output: { usage: { credits: 1 } } })
+  assert.equal(dispatched, 1)
+  assert.equal(exactCreditCeiling.remainingCredits(), 1, "an unknown USD price with a known credit ceiling is enforceable and reconciles provider credits")
+
+  let readCalls = 0
+  const guarded = createCreditBudgetedCaller(
+    async (method) => {
+      readCalls += 1
+      return { method }
+    },
+    { limitCredits: 0 },
+  )
+  assert.deepEqual(await guarded.call("status", {}), { method: "status" })
+  for (const [method, input] of [
+    ["mcp:tavily_search", { query: "raw bypass" }],
+    ["tavily-work_tavily_search", { query: "raw alias bypass" }],
+    ["commit_search", {}],
+    ["commit_search", { planId: "not-previewed" }],
+    ["unknown_method", {}],
+  ] as const) {
+    const refused = await refusalOfCall(() => guarded.call(method, input))
+    assert.equal(refused?.code, "BUDGET_EXCEEDED", `${method} cannot bypass the configured credit budget`)
+  }
+  assert.equal(readCalls, 1, "only the allowed read reached the wrapped caller")
+  assert.equal(guarded.remainingCredits(), 0)
 })
 
 test("an active host execution authority with an exact USD ceiling rejects all five unknown-price credit plans before any request, and fails closed with no ceiling", async () => {

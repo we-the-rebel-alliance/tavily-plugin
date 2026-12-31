@@ -160,8 +160,8 @@ function withTestContext(
 async function waitForActive(host: EmbeddedHost, directory: string, pluginID: string): Promise<void> {
   const deadline = Date.now() + ACTIVATION_TIMEOUT_MS
   for (;;) {
-    const list = await host.plugin.list({ location: { directory } }).catch(() => undefined)
-    const found = list?.data.find((entry: { id?: string; state?: { status?: string; error?: string } }) => String(entry.id) === pluginID)
+    const list = await host.plugin.list({ location: { directory } })
+    const found = list.data.find((entry: { id?: string; state?: { status?: string; error?: string } }) => String(entry.id) === pluginID)
     if (found?.state?.status === "failed") throw new Error(`the plugin failed to set up: ${String(found.state.error)}`)
     if (found?.state?.status === "active") return
     if (Date.now() >= deadline) throw new Error(`the plugin did not become active within ${ACTIVATION_TIMEOUT_MS} ms`)
@@ -215,12 +215,9 @@ export async function activate(options: Readonly<Record<string, unknown>> = OPTI
     const activeRuntime = runtime
     const activeHost = created.sdk
     const session = await host.sessions.create({ location: { directory: project }, agent: "build", permissions: [] })
-    // A prompt is what makes the SDK acquire the location's plugin instance. The turn needs no model, but its failure
-    // can take tens of seconds, so it is bounded before the activation poll.
-    await Promise.race([
-      host.sessions.prompt({ sessionID: session.id, text: "activate the tavily plugin", delivery: "queue" }).catch(() => undefined),
-      new Promise((resolve) => setTimeout(resolve, 90_000)),
-    ])
+    // OpenCode 2.6.7 SDK: permission and form lists read instance services and acquire the Session's instance, so this
+    // model-free read activates the plugin and reports configuration or setup failure instead of queuing a model turn.
+    await activeHost.permission.request.list({ location: { directory: project } })
     await waitForActive(host, project, plugin.id)
 
     let callSerial = 0
