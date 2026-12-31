@@ -1884,49 +1884,47 @@ test("the credit budget caller fails closed on bypasses and distinguishes unknow
   assert.equal(guarded.remainingCredits(), 0)
 })
 
-test("the credit budget caller refunds only definitive pre-dispatch refusals and preserves overspend deficits across settlement order", async () => {
-  const definitive = new Set(["PERMISSION_DENIED", "PLAN_INVALID", "GRANT_INVALID", "INPUT_INVALID"])
-  for (const code of [
-    "PERMISSION_DENIED",
-    "PLAN_INVALID",
-    "GRANT_INVALID",
-    "INPUT_INVALID",
-    "SCHEMA_VIOLATION",
-    "PLAN_USED",
-    "UNAVAILABLE",
-    "NEEDS_SIGN_IN",
-    "RATE_LIMITED",
-    "TOO_LARGE",
-  ]) {
-    let calls = 0
-    const caller = createCreditBudgetedCaller(
-      async (method) => {
-        if (method === "plan_search") return { planId: `plan_${code}`, cost: { kind: "unknown", unit: "credits", limit: 2 } }
-        if (method === "commit_search") {
-          calls += 1
-          throw new Error(`${code}: synthetic commit failure`)
-        }
-        return {}
-      },
-      { limitCredits: 10 },
-    )
-    await caller.call("plan_search", { query: "refund policy" })
-    await assert.rejects(
-      () => caller.call("commit_search", { planId: `plan_${code}` }),
-      (error: unknown) => {
-        assert.ok(error instanceof Error)
-        assert.match(error.message, new RegExp(`^${code}:`))
-        return true
-      },
-    )
-    assert.equal(calls, 1)
-    assert.equal(
-      caller.remainingCredits(),
-      definitive.has(code) ? 10 : 8,
-      `${code} ${definitive.has(code) ? "refunds the reserved ceiling as a definitive pre-dispatch refusal" : "keeps the reserved ceiling consumed as uncertain"}`,
-    )
+test("the credit budget caller retains reserved credits on prefix, untyped refusal and provider-shaped failures after an accepted job", async () => {
+  const codes = ["INPUT_INVALID", "PERMISSION_DENIED", "GRANT_INVALID", "PLAN_INVALID", "SCHEMA_VIOLATION", "PLAN_USED", "UNAVAILABLE"] as const
+  for (const code of codes) {
+    for (const [shape, makeError] of [
+      ["message prefix", () => new Error(`${code}: synthetic commit failure`)],
+      ["untyped refusal code", () => Object.assign(new Error("provider failure after accepting the job"), { refusal: { code, what: "provider failure", next: "none" } })],
+      [
+        "provider-shaped fields",
+        () => Object.assign(new Error(`${code}: provider-shaped failure`), { code, refusal: { code, message: `${code}: provider-shaped failure` }, data: { code, next: "none" } }),
+      ],
+    ] as const) {
+      let accepted = 0
+      let serial = 0
+      const caller = createCreditBudgetedCaller(
+        async (method) => {
+          if (method === "plan_search") return { planId: `plan_${++serial}`, cost: { kind: "unknown", unit: "credits", limit: 1 } }
+          if (method === "commit_search") {
+            accepted += 1
+            throw makeError()
+          }
+          return {}
+        },
+        { limitCredits: 1 },
+      )
+      const first = (await caller.call("plan_search", { query: "first accepted job" })) as { readonly planId: string }
+      await assert.rejects(
+        () => caller.call("commit_search", { planId: first.planId }),
+        (error: unknown) => error instanceof Error,
+      )
+      assert.equal(accepted, 1, `${code} ${shape} accepted one synthetic job`)
+      assert.equal(caller.remainingCredits(), 0, `${code} ${shape} retains the reserved credit after the ambiguous failure`)
+      const second = (await caller.call("plan_search", { query: "second job" })) as { readonly planId: string }
+      const refused = await refusalOfCall(() => caller.call("commit_search", { planId: second.planId }))
+      assert.equal(refused?.code, "BUDGET_EXCEEDED", `${code} ${shape} refuses a second job against the exhausted one-credit limit`)
+      assert.equal(accepted, 1, `${code} ${shape} never accepts a second synthetic job after the ambiguous failure`)
+      assert.equal(caller.remainingCredits(), 0)
+    }
   }
+})
 
+test("the credit budget caller preserves an overspend deficit across simultaneous settlement order", async () => {
   const pending: Array<(answer: unknown) => void> = []
   let serial = 0
   const caller = createCreditBudgetedCaller(
@@ -1950,6 +1948,35 @@ test("the credit budget caller refunds only definitive pre-dispatch refusals and
   pending[1]?.({ output: { usage: { credits: 1 } } })
   await secondCommit
   assert.equal(caller.remainingCredits(), 0, "a later one-credit settlement against a two-credit ceiling reconciles the preserved deficit to zero")
+})
+
+test("the credit budget caller retains the reservation on an explicit local permission decline when no authoritative pre-dispatch proof is exposed", async () => {
+  const metered = meteredTools()
+  const runtime = paidRuntime({ tool: metered })
+  const harness = await registerHarness(runtime, { ...OPTIONS, access: "all" }, { decline: (action) => action === "tavily.commit_search" })
+  const caller = createCreditBudgetedCaller((method, input) => harness.call(method, input), { limitCredits: 1 })
+  try {
+    const first = (await caller.call("plan_search", { account: "work", query: "declined locally", search_depth: "basic" })) as Preview & { readonly planId: string }
+    assert.equal(first.cost.limit, 1)
+    await assert.rejects(
+      () => caller.call("commit_search", { planId: first.planId }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error)
+        assert.match(error.message, /PERMISSION_DENIED|declined/i)
+        return true
+      },
+    )
+    assert.equal(metered.requests, 0, "the explicit local decline sends no provider request")
+    assert.equal(metered.units, 0, "the explicit local decline spends no simulated credits")
+    assert.equal(caller.remainingCredits(), 0, "without an authoritative pre-dispatch proof the one-credit reservation stays consumed")
+    const second = (await caller.call("plan_search", { account: "work", query: "after decline", search_depth: "basic" })) as Preview & { readonly planId: string }
+    const refused = await refusalOfCall(() => caller.call("commit_search", { planId: second.planId }))
+    assert.equal(refused?.code, "BUDGET_EXCEEDED")
+    assert.match(refused?.message ?? "", /exceeds the remaining simulated credit budget/i)
+    assert.equal(metered.requests, 0, "no provider request is sent after the retained decline reservation")
+  } finally {
+    await harness.dispose()
+  }
 })
 
 test("an active host execution authority with an exact USD ceiling rejects all five unknown-price credit plans before any request, and fails closed with no ceiling", async () => {

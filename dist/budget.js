@@ -12543,7 +12543,6 @@ var COMMIT_ROUTES = new Set(manifest.actions.map((action2) => action2.commit));
 var READ_ROUTES = new Set(
   Object.entries(manifest.methods).filter(([name, row]) => !name.startsWith("mcp:") && row.class === "read" && row.plans !== true).map(([name]) => name)
 );
-var PRE_DISPATCH_REFUSALS = /* @__PURE__ */ new Set(["PERMISSION_DENIED", "PLAN_INVALID", "GRANT_INVALID", "INPUT_INVALID"]);
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var invalidOptions = (what) => new Error(`OPTIONS_INVALID: ${what}. Next step: pass an explicit non-negative whole-number limitCredits when creating the budgeted caller; there is no default cap.`);
 var budgetRefusal = (what, next) => new RegisterError(refusal("BUDGET_EXCEEDED", what, next));
@@ -12568,12 +12567,6 @@ function reportedCreditsOf(answer) {
   if (!isRecord(usage)) return void 0;
   const credits = usage["credits"];
   return typeof credits === "number" && Number.isSafeInteger(credits) && credits >= 0 ? credits : void 0;
-}
-function refusalCodeOf(error2) {
-  if (!(error2 instanceof Error)) return void 0;
-  const held = error2.refusal;
-  if (typeof held?.code === "string") return held.code;
-  return /^([A-Z][A-Z0-9_]+):/.exec(error2.message)?.[1];
 }
 function createCreditBudgetedCaller(call, options) {
   if (typeof call !== "function") throw invalidOptions("the budgeted caller needs a call function");
@@ -12629,18 +12622,12 @@ function createCreditBudgetedCaller(call, options) {
         const ceiling = bound.ceiling;
         plans.delete(planId);
         remaining -= ceiling;
-        try {
-          const answer = await call(method, input);
-          const actual = reportedCreditsOf(answer);
-          if (actual === void 0) return answer;
-          if (actual <= ceiling) remaining += ceiling - actual;
-          else remaining -= actual - ceiling;
-          return answer;
-        } catch (error2) {
-          const code = refusalCodeOf(error2);
-          if (code !== void 0 && PRE_DISPATCH_REFUSALS.has(code)) remaining += ceiling;
-          throw error2;
-        }
+        const answer = await call(method, input);
+        const actual = reportedCreditsOf(answer);
+        if (actual === void 0) return answer;
+        if (actual <= ceiling) remaining += ceiling - actual;
+        else remaining -= actual - ceiling;
+        return answer;
       }
       if (READ_ROUTES.has(method)) return call(method, input);
       throw budgetRefusal(

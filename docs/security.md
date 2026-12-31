@@ -56,9 +56,10 @@ completion. It accepts only the manifest's exact supported read, plan and commit
 raw routes, an undeclared plan-like name and unknown methods are refused while the restriction is active. It fails closed when the
 previewed `cost` has no verifiable numeric credit ceiling, including an unknown price without a numeric credit limit or
 a cost in another unit; a known credit limit with an unknown USD price remains enforceable in credits. An overspend is
-kept as a negative remaining balance until later settlements reconcile it, and only definitive pre-dispatch refusals
-refund the reserved ceiling; `PLAN_USED`, `SCHEMA_VIOLATION` and other uncertain outcomes keep it consumed. Remaining
-simulated credits are local caller accounting for a test or host policy and are never the real Tavily account
+kept as a negative remaining balance until later settlements reconcile it. No thrown failure refunds the reserved
+ceiling: the public call surface exposes no authoritative locally produced pre-dispatch proof, so message prefixes,
+untyped refusal codes, provider-shaped errors and even an explicit local decline retain the reservation conservatively.
+Remaining simulated credits are local caller accounting for a test or host policy and are never the real Tavily account
 balance. If a host execution authority is active with an exact USD cost ceiling (`maxCostUsdMicros`), an unknown-price
 credit plan fails closed before dispatch because the repository has no verified USD price per credit. A newly advertised raw tool outside the
 five reviewed rows has no bounded route: it prompts freshly under `ask-changes`, is denied under `read-only`, and

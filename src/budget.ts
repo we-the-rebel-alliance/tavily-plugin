@@ -40,7 +40,6 @@ const READ_ROUTES = new Set(
     .filter(([name, row]) => !name.startsWith("mcp:") && row.class === "read" && row.plans !== true)
     .map(([name]) => name),
 )
-const PRE_DISPATCH_REFUSALS = new Set(["PERMISSION_DENIED", "PLAN_INVALID", "GRANT_INVALID", "INPUT_INVALID"])
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -75,14 +74,6 @@ function reportedCreditsOf(answer: unknown): number | undefined {
   return typeof credits === "number" && Number.isSafeInteger(credits) && credits >= 0 ? credits : undefined
 }
 
-/** The contract refusal code an error carries, if any. */
-function refusalCodeOf(error: unknown): string | undefined {
-  if (!(error instanceof Error)) return undefined
-  const held = (error as { readonly refusal?: { readonly code?: unknown } }).refusal
-  if (typeof held?.code === "string") return held.code
-  return /^([A-Z][A-Z0-9_]+):/.exec(error.message)?.[1]
-}
-
 /**
  * Wrap one caller/host call function with an explicit configured credit restriction and no default cap.
  *
@@ -90,9 +81,11 @@ function refusalCodeOf(error: unknown): string | undefined {
  * its plan was not previewed through this wrapper, its cost has no verifiable numeric credit ceiling, or its ceiling
  * exceeds the remaining simulated credits. A successful commit reconciles the recorded provider-reported credits when
  * usable, preserving any overspend as a negative remaining balance until later settlements reconcile it; an uncertain or
- * unconfirmed dispatch keeps the full ceiling consumed. Only the manifest's exact supported read, plan and commit route
- * names are allowed, so prefixed or unknown names, direct raw tools and `plan_unknown` are refused while the restriction
- * is active.
+ * unconfirmed dispatch keeps the full ceiling consumed. No thrown failure refunds the reservation: the public call
+ * surface exposes no authoritative locally produced pre-dispatch proof, so message prefixes, untyped refusal codes,
+ * provider-shaped errors and even a local decline keep the ceiling reserved conservatively. Only the manifest's exact
+ * supported read, plan and commit route names are allowed, so prefixed or unknown names, direct raw tools and
+ * `plan_unknown` are refused while the restriction is active.
  */
 export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOptions): BudgetedCaller {
   if (typeof call !== "function") throw invalidOptions("the budgeted caller needs a call function")
@@ -149,18 +142,12 @@ export function createCreditBudgetedCaller(call: Call, options: CreditBudgetOpti
         const ceiling = bound.ceiling
         plans.delete(planId)
         remaining -= ceiling
-        try {
-          const answer = await call(method, input)
-          const actual = reportedCreditsOf(answer)
-          if (actual === undefined) return answer
-          if (actual <= ceiling) remaining += ceiling - actual
-          else remaining -= actual - ceiling
-          return answer
-        } catch (error) {
-          const code = refusalCodeOf(error)
-          if (code !== undefined && PRE_DISPATCH_REFUSALS.has(code)) remaining += ceiling
-          throw error
-        }
+        const answer = await call(method, input)
+        const actual = reportedCreditsOf(answer)
+        if (actual === undefined) return answer
+        if (actual <= ceiling) remaining += ceiling - actual
+        else remaining -= actual - ceiling
+        return answer
       }
       if (READ_ROUTES.has(method)) return call(method, input)
       throw budgetRefusal(
