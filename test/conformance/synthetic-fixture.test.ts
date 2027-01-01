@@ -994,10 +994,43 @@ test("records exact ordered boundary attempts before validation through refused-
     unexpected: null,
   }
   await assert.rejects(() => provider.call(extraCall as never), /unknown field unexpected/i)
-  const extraAttempt = provider.attempts.at(-1) as unknown as Record<string, unknown>
-  assert.equal(extraAttempt["unexpected"], null)
-  assert.equal(extraAttempt["ok"], false)
-  assert.equal(provider.effects.length, 1)
+  assert.deepEqual(provider.attempts, [
+    {
+      server: "tavily-work",
+      account: "work",
+      tool: "tavily_search",
+      arguments: invalidFirst,
+      ok: false,
+      error: "UNAVAILABLE: invalid tavily_search fixture request: $.max_results has the wrong type. Next step: fix the synthetic Tavily fixture call.",
+    },
+    {
+      server: "tavily-work",
+      account: "work",
+      tool: "tavily_search",
+      arguments: TAVILY_RAW_ARGUMENTS["tavily_search"],
+      ok: true,
+    },
+    {
+      server: "tavily-work",
+      account: "work",
+      tool: "tavily_search",
+      arguments: invalidThird,
+      ok: false,
+      error: "UNAVAILABLE: invalid tavily_search fixture request: $.include_usage is not a declared argument. Next step: fix the synthetic Tavily fixture call.",
+    },
+    {
+      server: "tavily-work",
+      account: "work",
+      tool: "tavily_search",
+      arguments: TAVILY_RAW_ARGUMENTS["tavily_search"],
+      unexpected: null,
+      ok: false,
+      error: "UNAVAILABLE: the fixture call carries an unknown field unexpected. Next step: fix the synthetic Tavily fixture call.",
+    },
+  ])
+  assert.deepEqual(provider.effects, [
+    { operation: "tavily_search", account: "work", target: "Fixture raw search query", detail: { tool: "tavily_search", credits: 1 } },
+  ])
   assert.deepEqual(provider.state, afterSuccess)
 })
 
