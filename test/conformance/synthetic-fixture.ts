@@ -25,6 +25,7 @@ import {
   type SyntheticProviderContext,
   type SyntheticProviderFixture,
   type SyntheticProviderFixtureSpec,
+  isTrustedSyntheticFixture,
   syntheticProviderFixture,
 } from "@we-the-rebel-alliance/plugin-contract/conformance"
 import { ACTION_INPUTS } from "../../src/handlers/actions.ts"
@@ -138,23 +139,24 @@ const PLAN_CASES: readonly CaseSpec[] = [
   },
 ]
 
+const RAW_EXPECTED: Readonly<Record<Tool, { readonly target: string; readonly credits: number }>> = {
+  tavily_search: { target: "Fixture raw search query", credits: 1 },
+  tavily_extract: { target: "https://example.test/fixture/raw-page", credits: 1 },
+  tavily_map: { target: "https://example.test/fixture/raw/", credits: 1 },
+  tavily_crawl: { target: "https://example.test/fixture/raw/", credits: 3 },
+  tavily_research: { target: "Fixture raw research task", credits: 12 },
+}
+
 const RAW_CASES: readonly CaseSpec[] = TOOLS.map((tool) => {
   const input = TAVILY_RAW_ARGUMENTS[tool]
-  const target =
-    tool === "tavily_search"
-      ? String(input["query"])
-      : tool === "tavily_extract"
-        ? String((input["urls"] as readonly string[])[0])
-        : tool === "tavily_research"
-          ? String(input["input"])
-          : String(input["url"])
+  const expected = RAW_EXPECTED[tool]
   return {
     method: `mcp:${tool}`,
     tool,
     input,
     vendorInput: input,
-    target,
-    credits: simulatedCreditsOf(tool, input),
+    target: expected.target,
+    credits: expected.credits,
   }
 })
 
@@ -560,12 +562,12 @@ export function tavilyAnswerAsk(ask: SyntheticAsk): SyntheticAskDecision {
   return ask.probe === "refusal" ? "deny" : "approve"
 }
 
-/** One recorded adapter attempt, counted before validation or application. */
+/** One recorded adapter attempt at the call boundary, before validation or application. */
 interface TavilyFixtureAttempt {
   readonly server: string
   readonly account: string | undefined
   readonly tool: string
-  readonly arguments: Readonly<Record<string, unknown>>
+  readonly arguments: unknown
   ok: boolean
   error?: string | undefined
 }
@@ -595,13 +597,15 @@ export function createTavilyFixtureProvider(initialState: Record<string, unknown
     effects,
     attempts,
     async call(call: SyntheticMcpCall) {
-      const attempt: TavilyFixtureAttempt = {
+      const snapshot = structuredClone(call) as unknown as Record<string, unknown>
+      const attempt = {
+        ...snapshot,
         server: call.server,
         account: call.account,
         tool: call.tool,
-        arguments: structuredClone(call.arguments),
+        arguments: snapshot["arguments"],
         ok: false,
-      }
+      } as TavilyFixtureAttempt
       attempts.push(attempt)
       const context: SyntheticProviderContext = {
         state,
@@ -626,6 +630,48 @@ export function createTavilyFixtureProvider(initialState: Record<string, unknown
       attempts.splice(0)
     },
   }
+}
+
+const canonicalJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
+  if (isRecord(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .filter((key) => value[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
+}
+
+const deepFreeze = <T>(value: T, seen = new WeakSet<object>()): T => {
+  if (typeof value !== "object" || value === null) return value
+  if (seen.has(value)) return value
+  seen.add(value)
+  for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child, seen)
+  return Object.freeze(value) as T
+}
+
+function invalidFixture(what: string): never {
+  throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${what}. Next step: pass the public syntheticProviderFixture factory without changing the spec.`)
+}
+
+function factoryProblems(result: SyntheticProviderFixture, expected: Record<string, unknown>): string[] {
+  if (!isTrustedSyntheticFixture(result)) return ["the factory returned an untrusted value"]
+  const problems: string[] = []
+  const compare = (label: string, actual: unknown, wanted: unknown): void => {
+    if (canonicalJson(actual) !== canonicalJson(wanted)) problems.push(label)
+  }
+  compare("plugin", result.plugin, expected["plugin"])
+  compare("accounts", result.accounts, expected["accounts"])
+  compare("state", result.state, expected["state"])
+  compare("inputs", result.inputs, expected["inputs"])
+  compare("expectedEffects", result.expectedEffects, expected["expectedEffects"])
+  const held = result as unknown as Record<string, unknown>
+  if (Object.hasOwn(held, "options")) compare("options", held["options"], expected["options"] ?? {})
+  if (Object.hasOwn(held, "mcpStatus")) compare("mcpStatus", held["mcpStatus"], expected["mcpStatus"] ?? {})
+  compare("uncertain", result.uncertain, expected["uncertain"])
+  return problems
 }
 
 function buildSpec(options: TavilyFixtureOptions): TavilyFixtureSpec {
@@ -660,5 +706,24 @@ export function createFixture(factoryOrOptions: TavilyFactory | TavilyFixtureOpt
   const isFactory = typeof factoryOrOptions === "function"
   const factory = isFactory ? factoryOrOptions : syntheticProviderFixture
   const options = isFactory ? maybeOptions : factoryOrOptions === undefined ? maybeOptions : factoryOrOptions
-  return factory(buildSpec(options))
+  const spec = deepFreeze(buildSpec(options))
+  if (spec.mcp?.call !== callTavilyMcp || spec.answerAsk !== tavilyAnswerAsk) {
+    return invalidFixture("the pre-factory Tavily fixture callbacks are not the exported adapters")
+  }
+  const expected = deepFreeze({
+    plugin: spec.plugin,
+    accounts: structuredClone(spec.accounts ?? []),
+    state: structuredClone(spec.state ?? {}),
+    inputs: structuredClone(spec.inputs ?? {}),
+    expectedEffects: structuredClone(spec.expectedEffects ?? {}),
+    ...(spec.options === undefined ? {} : { options: structuredClone(spec.options) }),
+    ...(spec.mcpStatus === undefined ? {} : { mcpStatus: structuredClone(spec.mcpStatus) }),
+    ...(spec.uncertain === undefined ? {} : { uncertain: { method: spec.uncertain.method } }),
+  })
+  const result = factory(spec)
+  const problems = factoryProblems(result, expected as Record<string, unknown>)
+  if (problems.length > 0) {
+    invalidFixture(`the injected factory returned a fixture that does not match the immutable pre-factory Tavily expectation (${problems.join(", ")})`)
+  }
+  return result
 }

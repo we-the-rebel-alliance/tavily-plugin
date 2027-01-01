@@ -411,26 +411,73 @@ test("the byte-checked packed entry drives all five plan and commit pairs and al
       assert.equal(totalCalls(workMcp) + totalCalls(personalMcp), workBase + personalBase + 1, `${action.id} replay made no second backend call`)
     }
 
-    // Positive personal routing and negative cross-account routing.
-    provider.reset()
-    const personalTool = TOOL_OF_ACTION["tavily.map"]!
-    const workCallsBeforePersonal = totalCalls(workMcp)
-    const personalPreview = await rpc(run, "plan_map", { account: "personal", ...TAVILY_PLAN_INPUTS["plan_map"] })
-    assert.equal(personalPreview.ok, true, personalPreview.message)
-    const personalPlanId = (personalPreview.answer as Record<string, unknown>)["planId"] as string
-    const personalCommit = await rpc(run, "commit_map", { planId: personalPlanId })
-    assert.equal(personalCommit.ok, true, personalCommit.message)
-    const personalExpectedInput = (fixture.expectedEffects["commit_map"]!.state.after as Record<string, unknown>)["input"] as Readonly<Record<string, unknown>>
-    assert.deepEqual(provider.state, {
-      accounts: {
-        work: { ledger: [] },
-        personal: { ledger: [expectedLedgerEntry("personal", personalTool, "https://example.test/fixture/", personalExpectedInput, 2)] },
-      },
-    })
-    assert.deepEqual(provider.attempts, [
-      { server: "tavily-personal", account: "personal", tool: personalTool, arguments: personalExpectedInput, ok: true },
-    ])
-    assert.equal(totalCalls(workMcp), workCallsBeforePersonal)
+    // Positive personal routing for every action and negative cross-account routing.
+    for (const action of manifest.actions) {
+      const tool = TOOL_OF_ACTION[action.id]!
+      const expected = fixture.expectedEffects[action.commit]!
+      const vendorInput = (expected.state.after as Record<string, unknown>)["input"] as Readonly<Record<string, unknown>>
+      const credits = creditsOf(action.commit)
+      const ceiling = EXPECTED_CEILINGS[action.id]!
+      provider.reset()
+      const before: Record<string, unknown> = structuredClone(provider.state)
+      const workCallsBefore = totalCalls(workMcp)
+      const personalCallsBefore = totalCalls(personalMcp)
+      const personalPreview = await rpc(run, action.preview, { account: "personal", ...TAVILY_PLAN_INPUTS[action.preview] })
+      assert.equal(personalPreview.ok, true, `${action.id} personal preview: ${personalPreview.message}`)
+      const personalPreviewAnswer = personalPreview.answer as Record<string, unknown>
+      const personalPlanId = personalPreviewAnswer["planId"] as string
+      const personalOutput = personalPreviewAnswer["output"] as Record<string, unknown>
+      assert.equal(personalOutput["account"], "personal")
+      assert.equal(personalOutput["tool"], tool)
+      assert.deepEqual(personalOutput["input"], vendorInput)
+      assert.equal((personalPreviewAnswer["cost"] as Record<string, unknown>)["limit"], ceiling)
+      assert.equal((personalPreviewAnswer["reaches"] as readonly { id: string }[])[0]?.id, "tavily-account:personal")
+      assert.equal(provider.attempts.length, 0)
+      assert.deepEqual(provider.effects, [])
+      assert.deepEqual(provider.state, before)
+      assert.equal(totalCalls(workMcp), workCallsBefore)
+      assert.equal(totalCalls(personalMcp), personalCallsBefore)
+
+      const personalCommit = await rpc(run, action.commit, { planId: personalPlanId })
+      assert.equal(personalCommit.ok, true, `${action.id} personal commit: ${personalCommit.message}`)
+      const personalCommitAnswer = personalCommit.answer as Record<string, unknown>
+      const committedOutput = personalCommitAnswer["output"] as Record<string, unknown>
+      assert.equal(committedOutput["account"], "personal")
+      assert.equal(committedOutput["tool"], tool)
+      assert.deepEqual(committedOutput["input"], vendorInput)
+      assert.deepEqual(committedOutput["result"], expectedAnswer(tool, vendorInput, credits))
+      assert.deepEqual(committedOutput["usage"], {
+        source: "provider-reported",
+        unit: "credits",
+        credits,
+        maxCredits: ceiling,
+        withinBound: credits <= ceiling,
+        hostSettlement: "not-claimed",
+      })
+      assert.deepEqual(provider.state, {
+        accounts: {
+          work: { ledger: [] },
+          personal: { ledger: [expectedLedgerEntry("personal", tool, expected.target, vendorInput, credits)] },
+        },
+      }, `${action.id} personal complete state`)
+      assert.deepEqual(provider.attempts, [
+        { server: "tavily-personal", account: "personal", tool, arguments: vendorInput, ok: true },
+      ], `${action.id} personal exact attempt`)
+      assert.deepEqual(provider.effects, [
+        { operation: tool, account: "personal", target: expected.target, detail: { tool, credits } },
+      ], `${action.id} personal effect`)
+      assert.equal(totalCalls(workMcp), workCallsBefore, `${action.id} personal does not touch work`)
+      assert.equal(totalCalls(personalMcp), personalCallsBefore + 1)
+      const personalAfterState = structuredClone(provider.state)
+      const personalReplay = await rpc(run, action.commit, { planId: personalPlanId })
+      assert.equal(personalReplay.ok, true, `${action.id} personal replay: ${personalReplay.message}`)
+      assert.deepEqual(personalReplay.answer, personalCommit.answer)
+      assert.deepEqual(provider.state, personalAfterState)
+      assert.equal(provider.attempts.length, 1)
+      assert.equal(provider.effects.length, 1)
+      assert.equal(totalCalls(workMcp), workCallsBefore)
+      assert.equal(totalCalls(personalMcp), personalCallsBefore + 1)
+    }
 
     provider.reset()
     const negativePreview = await rpc(run, "plan_search", { account: "work", ...TAVILY_PLAN_INPUTS["plan_search"] })
@@ -475,6 +522,70 @@ test("the byte-checked packed entry drives all five plan and commit pairs and al
         assert.equal(totalCalls(personalMcp), personalBase + (alias === "personal" ? 1 : 0), `${alias} ${tool} personal calls`)
       }
     }
+
+    // Refused-success-refused raw sequence: exact ordered boundary attempts preserve fields including null.
+    provider.reset()
+    const invalidFirst = { ...TAVILY_RAW_ARGUMENTS["tavily_search"], max_results: null }
+    const invalidThird = { ...TAVILY_RAW_ARGUMENTS["tavily_search"], include_usage: null }
+    const rawSearchId = `${serverName(manifest.plugin.name, "work")}_tavily_search`
+    const workCallsBeforeNull = totalCalls(workMcp)
+    const personalCallsBeforeNull = totalCalls(personalMcp)
+    const recordsBeforeNull = workMcp.toolCallRecords().length
+    const firstOutcome = await run.callTool(rawSearchId, invalidFirst, { sessionID: run.sessionID, callID: "call_null_first" })
+    assert.equal(firstOutcome.ok, false, "a null typed field is refused")
+    assert.equal(provider.attempts.length, 1)
+    assert.deepEqual(provider.effects, [])
+    assert.deepEqual(provider.state, createTavilyFixtureState())
+    assert.equal(totalCalls(workMcp), workCallsBeforeNull + 1)
+    assert.equal(totalCalls(personalMcp), personalCallsBeforeNull)
+    const validOutcome = await run.callTool(rawSearchId, TAVILY_RAW_ARGUMENTS["tavily_search"], {
+      sessionID: run.sessionID,
+      callID: "call_null_valid",
+    })
+    assert.equal(validOutcome.ok, true, validOutcome.ok ? "" : validOutcome.message)
+    assert.deepEqual(validOutcome.ok ? validOutcome.output : undefined, expectedAnswer("tavily_search", TAVILY_RAW_ARGUMENTS["tavily_search"], 1))
+    const afterValidState = structuredClone(provider.state)
+    assert.deepEqual(afterValidState, {
+      accounts: {
+        work: { ledger: [expectedLedgerEntry("work", "tavily_search", "Fixture raw search query", TAVILY_RAW_ARGUMENTS["tavily_search"], 1)] },
+        personal: { ledger: [] },
+      },
+    })
+    assert.equal(provider.attempts.length, 2)
+    assert.equal(provider.effects.length, 1)
+    const thirdOutcome = await run.callTool(rawSearchId, invalidThird, { sessionID: run.sessionID, callID: "call_null_third" })
+    assert.equal(thirdOutcome.ok, false, "the later null typed field is refused")
+    assert.equal(provider.attempts.length, 3)
+    assert.equal(provider.effects.length, 1)
+    assert.deepEqual(provider.state, afterValidState)
+    assert.equal(totalCalls(workMcp), workCallsBeforeNull + 3)
+    assert.equal(totalCalls(personalMcp), personalCallsBeforeNull)
+    assert.deepEqual(
+      provider.attempts.map((entry) => ({
+        server: entry.server,
+        account: entry.account,
+        tool: entry.tool,
+        arguments: entry.arguments,
+        ok: entry.ok,
+      })),
+      [
+        { server: "tavily-work", account: "work", tool: "tavily_search", arguments: invalidFirst, ok: false },
+        { server: "tavily-work", account: "work", tool: "tavily_search", arguments: TAVILY_RAW_ARGUMENTS["tavily_search"], ok: true },
+        { server: "tavily-work", account: "work", tool: "tavily_search", arguments: invalidThird, ok: false },
+      ],
+    )
+    assert.deepEqual(
+      workMcp.toolCallRecords().slice(recordsBeforeNull),
+      [
+        { name: "tavily_search", arguments: invalidFirst },
+        { name: "tavily_search", arguments: TAVILY_RAW_ARGUMENTS["tavily_search"] },
+        { name: "tavily_search", arguments: invalidThird },
+      ],
+    )
+    assert.equal(Object.hasOwn(invalidFirst, "max_results"), true)
+    assert.equal(invalidFirst["max_results"], null)
+    assert.equal(Object.hasOwn(invalidThird, "include_usage"), true)
+    assert.equal(invalidThird["include_usage"], null)
   } finally {
     await host.close()
   }
@@ -500,6 +611,11 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
     const rejecting = run.callTool(commitToolId, { planId }, { sessionID: askReject, callID: "call_commit_reject" })
     const firstRequest = await waitForPermission(run, askReject, "tavily.commit_search", asked)
     assert.equal(firstRequest.action, "tavily.commit_search")
+    assert.deepEqual(firstRequest.resources, ["work:tavily_search"])
+    assert.equal(provider.attempts.length, 0, "no dispatch while the first ask is pending")
+    assert.deepEqual(provider.effects, [])
+    assert.deepEqual(provider.state, createTavilyFixtureState())
+    assert.equal(totalCalls(workMcp) + totalCalls(personalMcp), 0)
     await run.replyPermission(askReject, firstRequest.id, "reject")
     const refused = await rejecting
     assert.equal(refused.ok, false, "a declined commit is refused")
@@ -511,6 +627,13 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
     const askApprove = await newSession(run, [{ action: "tavily.commit_search", resource: "*", effect: "ask" }])
     const approving = rpc(run, "commit_search", { planId }, askApprove)
     const secondRequest = await waitForPermission(run, askApprove, "tavily.commit_search", asked)
+    assert.equal(secondRequest.action, "tavily.commit_search")
+    assert.deepEqual(secondRequest.resources, ["work:tavily_search"])
+    assert.notEqual(secondRequest.id, firstRequest.id, "approval requires a fresh decision")
+    assert.equal(provider.attempts.length, 0, "no dispatch while the approval ask is pending")
+    assert.deepEqual(provider.effects, [])
+    assert.deepEqual(provider.state, createTavilyFixtureState())
+    assert.equal(totalCalls(workMcp) + totalCalls(personalMcp), 0)
     await run.replyPermission(askApprove, secondRequest.id, "once")
     const approved = await approving
     assert.equal(approved.ok, true, approved.message)
@@ -533,6 +656,13 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
     const replayAsk = await newSession(run, [{ action: "tavily.commit_search", resource: "*", effect: "ask" }])
     const replayPending = run.callTool(commitToolId, { planId }, { sessionID: replayAsk, callID: "call_commit_replay_reject" })
     const replayRequest = await waitForPermission(run, replayAsk, "tavily.commit_search", asked)
+    assert.equal(replayRequest.action, "tavily.commit_search")
+    assert.deepEqual(replayRequest.resources, ["work:tavily_search"])
+    assert.notEqual(replayRequest.id, secondRequest.id, "replay requires a fresh decision")
+    assert.equal(provider.attempts.length, 1, "no dispatch while the replay ask is pending")
+    assert.equal(provider.effects.length, 1)
+    assert.deepEqual(provider.state, approvedState)
+    assert.equal(totalCalls(workMcp) + totalCalls(personalMcp), 1)
     await run.replyPermission(replayAsk, replayRequest.id, "reject")
     const replayRefused = await replayPending
     assert.equal(replayRefused.ok, false)
@@ -600,109 +730,293 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
       }
     }
 
-    // An ambiguous lost reply after the provider applied the effect retains the budget reservation and never retries.
-    provider.reset()
-    const ambiguousCaller = createCreditBudgetedCaller(callAsRpc, { limitCredits: 1 })
-    const ambiguousPreview = (await ambiguousCaller.call("plan_search", { account: "work", ...TAVILY_PLAN_INPUTS["plan_search"] })) as Record<string, unknown>
-    const ambiguousPlanId = ambiguousPreview["planId"] as string
-    const workCallsBefore = totalCalls(workMcp)
-    host.armFailure("work", "tavily_search")
-    await assert.rejects(
-      () => ambiguousCaller.call("commit_search", { planId: ambiguousPlanId }),
-      (error: unknown) => {
-        assert.ok(error instanceof Error)
-        assert.match(error.message, /UNAVAILABLE|timed out/i)
-        return true
-      },
-    )
-    assert.equal(provider.attempts.length, 1, "the ambiguous call made one provider attempt")
-    assert.equal(provider.effects.length, 1, "the ambiguous call recorded its applied effect once")
-    assert.equal(totalCalls(workMcp), workCallsBefore + 1)
-    assert.deepEqual(provider.state, {
-      accounts: {
-        work: {
-          ledger: [
-            expectedLedgerEntry(
-              "work",
-              "tavily_search",
-              expected.target,
-              vendorInput,
-              credits,
-            ),
-          ],
+    // A lost reply after the provider applied the effect retains the full previewed ceiling, not just the actual charge.
+    const ambiguousCases = [
+      { actionId: "tavily.crawl", plan: "plan_crawl", commit: "commit_crawl", tool: "tavily_crawl" as Tool },
+      { actionId: "tavily.research", plan: "plan_research", commit: "commit_research", tool: "tavily_research" as Tool },
+    ] as const
+    for (const entry of ambiguousCases) {
+      provider.reset()
+      const ceiling = EXPECTED_CEILINGS[entry.actionId]!
+      const actualCredits = creditsOf(entry.commit)
+      assert.ok(actualCredits < ceiling, `${entry.commit} ceiling exceeds its simulated charge`)
+      const ambiguousCaller = createCreditBudgetedCaller(callAsRpc, { limitCredits: ceiling })
+      const ambiguousPreview = (await ambiguousCaller.call(entry.plan, {
+        account: "work",
+        ...TAVILY_PLAN_INPUTS[entry.plan],
+      })) as Record<string, unknown>
+      assert.equal((ambiguousPreview["cost"] as Record<string, unknown>)["limit"], ceiling)
+      const ambiguousPlanId = ambiguousPreview["planId"] as string
+      const ambiguousExpected = fixture.expectedEffects[entry.commit]!
+      const ambiguousInput = (ambiguousExpected.state.after as Record<string, unknown>)["input"] as Readonly<Record<string, unknown>>
+      const workCallsBefore = totalCalls(workMcp)
+      host.armFailure("work", entry.tool)
+      await assert.rejects(
+        () => ambiguousCaller.call(entry.commit, { planId: ambiguousPlanId }),
+        (error: unknown) => {
+          assert.ok(error instanceof Error)
+          assert.match(error.message, /UNAVAILABLE|timed out/i)
+          return true
         },
-        personal: { ledger: [] },
-      },
-    })
-    assert.equal(ambiguousCaller.remainingCredits(), 0, "an ambiguous outcome retains the reserved ceiling")
-    const replayAmbiguous = await rpc(run, "commit_search", { planId: ambiguousPlanId }, allow)
-    assert.equal(replayAmbiguous.ok, false, "the uncertain plan is consumed")
-    assert.equal(replayAmbiguous.code, "PLAN_USED")
-    assert.equal(provider.attempts.length, 1)
-    assert.equal(provider.effects.length, 1)
-    const secondPreview = (await ambiguousCaller.call("plan_search", { account: "work", query: "Another budget search", search_depth: "basic" })) as Record<string, unknown>
-    const secondPlanId = secondPreview["planId"] as string
-    const secondRefused = await refusalCodeOf(() => ambiguousCaller.call("commit_search", { planId: secondPlanId }))
-    assert.equal(secondRefused, "BUDGET_EXCEEDED", "no second job is dispatched against the reserved budget")
-    assert.equal(provider.attempts.length, 1)
-    assert.equal(provider.effects.length, 1)
-    assert.equal(ambiguousCaller.remainingCredits(), 0)
+      )
+      assert.equal(provider.attempts.length, 1, `${entry.commit} ambiguous call makes one attempt`)
+      assert.equal(provider.effects.length, 1, `${entry.commit} ambiguous call records its applied effect once`)
+      assert.equal(totalCalls(workMcp), workCallsBefore + 1)
+      assert.deepEqual(provider.state, {
+        accounts: {
+          work: {
+            ledger: [
+              expectedLedgerEntry(
+                "work",
+                entry.tool,
+                ambiguousExpected.target,
+                ambiguousInput,
+                actualCredits,
+              ),
+            ],
+          },
+          personal: { ledger: [] },
+        },
+      })
+      assert.equal(
+        ambiguousCaller.remainingCredits(),
+        0,
+        `${entry.commit} ambiguous outcome retains the full ${ceiling}-credit ceiling, not the ${actualCredits}-credit charge`,
+      )
+      assert.notEqual(ambiguousCaller.remainingCredits(), ceiling - actualCredits)
+      const replayAmbiguous = await rpc(run, entry.commit, { planId: ambiguousPlanId }, allow)
+      assert.equal(replayAmbiguous.ok, false, `${entry.commit} uncertain plan is consumed`)
+      assert.equal(replayAmbiguous.code, "PLAN_USED")
+      assert.equal(provider.attempts.length, 1)
+      assert.equal(provider.effects.length, 1)
+      assert.equal(totalCalls(workMcp), workCallsBefore + 1)
+      const secondPreview = (await ambiguousCaller.call("plan_search", {
+        account: "work",
+        query: "Another budget search",
+        search_depth: "basic",
+      })) as Record<string, unknown>
+      const secondPlanId = secondPreview["planId"] as string
+      const secondRefused = await refusalCodeOf(() => ambiguousCaller.call("commit_search", { planId: secondPlanId }))
+      assert.equal(secondRefused, "BUDGET_EXCEEDED", `${entry.commit} full reservation refuses a second job`)
+      assert.equal(provider.attempts.length, 1)
+      assert.equal(provider.effects.length, 1)
+      assert.equal(totalCalls(workMcp), workCallsBefore + 1)
+      assert.deepEqual(provider.state, {
+        accounts: {
+          work: {
+            ledger: [
+              expectedLedgerEntry(
+                "work",
+                entry.tool,
+                ambiguousExpected.target,
+                ambiguousInput,
+                actualCredits,
+              ),
+            ],
+          },
+          personal: { ledger: [] },
+        },
+      })
+      assert.equal(ambiguousCaller.remainingCredits(), 0)
+    }
   } finally {
     await host.close()
   }
 })
 
-test("the packed host asks for every raw MCP route under ask-changes, counts declines separately and never saves approval", { timeout: 180_000 }, async () => {
+test("the packed host asks for every raw MCP route on both profiles under ask-changes, counts declines separately and never saves approval", { timeout: 180_000 }, async () => {
   assert.ok(packed !== undefined)
   const host = await startFixtureHost(packed.pluginEntry, "ask-changes")
   const { run, provider, workMcp, personalMcp } = host
   try {
-    for (const tool of TOOLS) {
-      provider.reset()
-      const rawId = `${serverName(manifest.plugin.name, "work")}_${tool}`
-      const args = TAVILY_RAW_ARGUMENTS[tool]
-      const credits = creditsOf(`mcp:${tool}`)
-      const asked = new Set<string>()
-      const callsBefore = totalCalls(workMcp)
+    for (const alias of ALIASES) {
+      for (const tool of TOOLS) {
+        provider.reset()
+        const server = serverName(manifest.plugin.name, alias)
+        const rawId = `${server}_${tool}`
+        const args = TAVILY_RAW_ARGUMENTS[tool]
+        const credits = creditsOf(`mcp:${tool}`)
+        const expected = fixture.expectedEffects[`mcp:${tool}`]!
+        const other: Alias = alias === "work" ? "personal" : "work"
+        const asked = new Set<string>()
+        const workCallsBefore = totalCalls(workMcp)
+        const personalCallsBefore = totalCalls(personalMcp)
+        const expectedState = {
+          accounts: {
+            [alias]: { ledger: [expectedLedgerEntry(alias, tool, expected.target, args, credits)] },
+            [other]: { ledger: [] },
+          },
+        }
 
-      const rejectSession = await newSession(run, [])
-      const rejecting = run.callTool(rawId, args, { sessionID: rejectSession, callID: `reject_${tool}` })
-      const request = await waitForPermission(run, rejectSession, rawId, asked)
-      assert.equal(request.metadata?.["required"], true, `${tool} requires a fresh answer`)
-      await run.replyPermission(rejectSession, request.id, "reject")
-      const rejected = await rejecting
-      assert.equal(rejected.ok, false, `${tool} is refused when the person declines`)
-      assert.equal(provider.attempts.length, 0, `${tool} declined makes no provider attempt`)
-      assert.deepEqual(provider.effects, [], `${tool} declined records no effect`)
-      assert.deepEqual(provider.state, createTavilyFixtureState(), `${tool} declined leaves state unchanged`)
-      assert.equal(totalCalls(workMcp), callsBefore, `${tool} declined makes no loopback call`)
+        const rejectSession = await newSession(run, [])
+        const rejecting = run.callTool(rawId, args, { sessionID: rejectSession, callID: `reject_${alias}_${tool}` })
+        const request = await waitForPermission(run, rejectSession, rawId, asked)
+        assert.equal(request.action, rawId, `${alias} ${tool} exact raw action`)
+        assert.deepEqual(request.resources, ["*"], `${alias} ${tool} exact permission resources`)
+        assert.equal(request.metadata?.["required"], true, `${alias} ${tool} requires a fresh answer`)
+        assert.equal(provider.attempts.length, 0, `${alias} ${tool} no dispatch while reject ask is pending`)
+        assert.deepEqual(provider.effects, [])
+        assert.deepEqual(provider.state, createTavilyFixtureState())
+        assert.equal(totalCalls(workMcp), workCallsBefore)
+        assert.equal(totalCalls(personalMcp), personalCallsBefore)
+        await run.replyPermission(rejectSession, request.id, "reject")
+        const rejected = await rejecting
+        assert.equal(rejected.ok, false, `${alias} ${tool} is refused when the person declines`)
+        assert.equal(provider.attempts.length, 0, `${alias} ${tool} declined makes no provider attempt`)
+        assert.deepEqual(provider.effects, [], `${alias} ${tool} declined records no effect`)
+        assert.deepEqual(provider.state, createTavilyFixtureState(), `${alias} ${tool} declined leaves state unchanged`)
+        assert.equal(totalCalls(workMcp), workCallsBefore, `${alias} ${tool} declined makes no work call`)
+        assert.equal(totalCalls(personalMcp), personalCallsBefore, `${alias} ${tool} declined makes no personal call`)
 
-      const approveSession = await newSession(run, [])
-      const approving = run.callTool(rawId, args, { sessionID: approveSession, callID: `approve_${tool}` })
-      const approveRequest = await waitForPermission(run, approveSession, rawId, asked)
-      assert.equal(approveRequest.metadata?.["required"], true, `${tool} approval requires a fresh answer`)
-      await run.replyPermission(approveSession, approveRequest.id, "once")
-      const approved = await approving
-      assert.equal(approved.ok, true, `${tool}: ${approved.ok ? "" : approved.message}`)
-      assert.deepEqual(approved.ok ? approved.output : undefined, expectedAnswer(tool, args, credits), `${tool} exact response`)
-      const expected = fixture.expectedEffects[`mcp:${tool}`]!
-      assert.equal(provider.attempts.length, 1, `${tool} approved makes one attempt`)
-      assert.equal(provider.effects.length, 1, `${tool} approved records one effect`)
-      assert.deepEqual(provider.state, {
-        accounts: { work: { ledger: [expectedLedgerEntry("work", tool, expected.target, args, credits)] }, personal: { ledger: [] } },
-      })
-      assert.equal(totalCalls(workMcp), callsBefore + 1)
-      assert.equal(totalCalls(personalMcp), 0)
+        const approveSession = await newSession(run, [])
+        const approving = run.callTool(rawId, args, { sessionID: approveSession, callID: `approve_${alias}_${tool}` })
+        const approveRequest = await waitForPermission(run, approveSession, rawId, asked)
+        assert.equal(approveRequest.action, rawId, `${alias} ${tool} exact approval action`)
+        assert.deepEqual(approveRequest.resources, ["*"], `${alias} ${tool} exact approval resources`)
+        assert.equal(approveRequest.metadata?.["required"], true, `${alias} ${tool} approval requires a fresh answer`)
+        assert.notEqual(approveRequest.id, request.id, `${alias} ${tool} approval requires a new decision`)
+        assert.equal(provider.attempts.length, 0, `${alias} ${tool} no dispatch while approve ask is pending`)
+        assert.deepEqual(provider.effects, [])
+        assert.deepEqual(provider.state, createTavilyFixtureState())
+        assert.equal(totalCalls(workMcp), workCallsBefore)
+        assert.equal(totalCalls(personalMcp), personalCallsBefore)
+        await run.replyPermission(approveSession, approveRequest.id, "once")
+        const approved = await approving
+        assert.equal(approved.ok, true, `${alias} ${tool}: ${approved.ok ? "" : approved.message}`)
+        assert.deepEqual(approved.ok ? approved.output : undefined, expectedAnswer(tool, args, credits), `${alias} ${tool} exact response`)
+        assert.equal(provider.attempts.length, 1, `${alias} ${tool} approved makes one attempt`)
+        assert.deepEqual(provider.attempts[0], {
+          server,
+          account: alias,
+          tool,
+          arguments: args,
+          ok: true,
+        })
+        assert.equal(provider.effects.length, 1, `${alias} ${tool} approved records one effect`)
+        assert.deepEqual(provider.state, expectedState)
+        assert.equal(totalCalls(workMcp), workCallsBefore + (alias === "work" ? 1 : 0))
+        assert.equal(totalCalls(personalMcp), personalCallsBefore + (alias === "personal" ? 1 : 0))
 
-      const second = run.callTool(rawId, args, { sessionID: approveSession, callID: `again_${tool}` })
-      const secondRequest = await waitForPermission(run, approveSession, rawId, asked)
-      assert.equal(secondRequest.metadata?.["required"], true, `${tool} asks freshly again`)
-      await run.replyPermission(approveSession, secondRequest.id, "reject")
-      const secondOutcome = await second
-      assert.equal(secondOutcome.ok, false, `${tool} never replays a saved approval`)
-      assert.equal(provider.attempts.length, 1, `${tool} second call makes no second attempt`)
-      assert.equal(provider.effects.length, 1, `${tool} second call records no second effect`)
-      assert.equal(totalCalls(workMcp), callsBefore + 1)
+        const second = run.callTool(rawId, args, { sessionID: approveSession, callID: `again_${alias}_${tool}` })
+        const secondRequest = await waitForPermission(run, approveSession, rawId, asked)
+        assert.equal(secondRequest.action, rawId, `${alias} ${tool} exact fresh action`)
+        assert.deepEqual(secondRequest.resources, ["*"], `${alias} ${tool} exact fresh resources`)
+        assert.equal(secondRequest.metadata?.["required"], true, `${alias} ${tool} asks freshly again`)
+        assert.notEqual(secondRequest.id, approveRequest.id, `${alias} ${tool} fresh decision after approval`)
+        assert.equal(provider.attempts.length, 1, `${alias} ${tool} no dispatch while fresh ask is pending`)
+        assert.equal(provider.effects.length, 1)
+        assert.deepEqual(provider.state, expectedState)
+        await run.replyPermission(approveSession, secondRequest.id, "reject")
+        const secondOutcome = await second
+        assert.equal(secondOutcome.ok, false, `${alias} ${tool} never replays a saved approval`)
+        assert.equal(provider.attempts.length, 1, `${alias} ${tool} second call makes no second attempt`)
+        assert.equal(provider.effects.length, 1, `${alias} ${tool} second call records no second effect`)
+        assert.deepEqual(provider.state, expectedState)
+        assert.equal(totalCalls(workMcp), workCallsBefore + (alias === "work" ? 1 : 0))
+        assert.equal(totalCalls(personalMcp), personalCallsBefore + (alias === "personal" ? 1 : 0))
+      }
+    }
+  } finally {
+    await host.close()
+  }
+})
+
+test("the packed host scopes fresh commit permission decisions to all five actions and both profiles and dispatches nothing before approval", { timeout: 180_000 }, async () => {
+  assert.ok(packed !== undefined)
+  const host = await startFixtureHost(packed.pluginEntry, "ask-changes")
+  const { run, provider, workMcp, personalMcp } = host
+  try {
+    for (const action of manifest.actions) {
+      const tool = TOOL_OF_ACTION[action.id]!
+      const expected = fixture.expectedEffects[action.commit]!
+      const vendorInput = (expected.state.after as Record<string, unknown>)["input"] as Readonly<Record<string, unknown>>
+      const credits = creditsOf(action.commit)
+      const ceiling = EXPECTED_CEILINGS[action.id]!
+      const commitAction = `tavily.${action.commit}`
+      for (const alias of ALIASES) {
+        const other: Alias = alias === "work" ? "personal" : "work"
+        const server = serverName(manifest.plugin.name, alias)
+        provider.reset()
+        const workCallsBefore = totalCalls(workMcp)
+        const personalCallsBefore = totalCalls(personalMcp)
+        const preview = await rpc(run, action.preview, { account: alias, ...TAVILY_PLAN_INPUTS[action.preview] })
+        assert.equal(preview.ok, true, `${action.id} ${alias} preview: ${preview.message}`)
+        const previewAnswer = preview.answer as Record<string, unknown>
+        const planId = previewAnswer["planId"] as string
+        const previewOutput = previewAnswer["output"] as Record<string, unknown>
+        assert.equal(previewOutput["account"], alias)
+        assert.equal(previewOutput["tool"], tool)
+        assert.deepEqual(previewOutput["input"], vendorInput)
+        assert.equal((previewAnswer["cost"] as Record<string, unknown>)["limit"], ceiling)
+        assert.equal(provider.attempts.length, 0)
+        assert.deepEqual(provider.state, createTavilyFixtureState())
+
+        const asked = new Set<string>()
+        const askSession = await newSession(run, [])
+        const committing = rpc(run, action.commit, { planId }, askSession)
+        const request = await waitForPermission(run, askSession, commitAction, asked)
+        assert.equal(request.action, commitAction, `${action.id} ${alias} exact commit action`)
+        assert.deepEqual(request.resources, [`${alias}:${tool}`], `${action.id} ${alias} exact commit resources`)
+        assert.equal(request.metadata?.["required"], true, `${action.id} ${alias} requires a fresh answer`)
+        assert.equal(provider.attempts.length, 0, `${action.id} ${alias} no dispatch before approval`)
+        assert.deepEqual(provider.effects, [])
+        assert.deepEqual(provider.state, createTavilyFixtureState())
+        assert.equal(totalCalls(workMcp), workCallsBefore)
+        assert.equal(totalCalls(personalMcp), personalCallsBefore)
+        await run.replyPermission(askSession, request.id, "once")
+        const approved = await committing
+        assert.equal(approved.ok, true, `${action.id} ${alias} commit: ${approved.message}`)
+        const approvedAnswer = approved.answer
+        const approvedOutput = (approvedAnswer as Record<string, unknown>)["output"] as Record<string, unknown>
+        assert.equal(approvedOutput["account"], alias)
+        assert.equal(approvedOutput["tool"], tool)
+        assert.deepEqual(approvedOutput["input"], vendorInput)
+        assert.deepEqual(approvedOutput["result"], expectedAnswer(tool, vendorInput, credits))
+        assert.deepEqual(approvedOutput["usage"], {
+          source: "provider-reported",
+          unit: "credits",
+          credits,
+          maxCredits: ceiling,
+          withinBound: credits <= ceiling,
+          hostSettlement: "not-claimed",
+        })
+        const expectedState = {
+          accounts: {
+            [alias]: { ledger: [expectedLedgerEntry(alias, tool, expected.target, vendorInput, credits)] },
+            [other]: { ledger: [] },
+          },
+        }
+        assert.deepEqual(provider.state, expectedState, `${action.id} ${alias} complete state`)
+        assert.deepEqual(provider.effects, [
+          { operation: tool, account: alias, target: expected.target, detail: { tool, credits } },
+        ])
+        assert.deepEqual(provider.attempts, [{ server, account: alias, tool, arguments: vendorInput, ok: true }])
+        assert.equal(totalCalls(workMcp), workCallsBefore + (alias === "work" ? 1 : 0))
+        assert.equal(totalCalls(personalMcp), personalCallsBefore + (alias === "personal" ? 1 : 0))
+
+        const replayAsk = await newSession(run, [])
+        const replaySeen = new Set<string>()
+        const replaying = rpc(run, action.commit, { planId }, replayAsk)
+        const replayRequest = await waitForPermission(run, replayAsk, commitAction, replaySeen)
+        assert.equal(replayRequest.action, commitAction, `${action.id} ${alias} exact replay action`)
+        assert.deepEqual(replayRequest.resources, [`${alias}:${tool}`], `${action.id} ${alias} exact replay resources`)
+        assert.equal(replayRequest.metadata?.["required"], true, `${action.id} ${alias} replay requires a fresh answer`)
+        assert.notEqual(replayRequest.id, request.id, `${action.id} ${alias} replay requests a new decision`)
+        assert.equal(provider.attempts.length, 1, `${action.id} ${alias} no dispatch while replay ask is pending`)
+        assert.equal(provider.effects.length, 1)
+        assert.deepEqual(provider.state, expectedState)
+        assert.equal(totalCalls(workMcp), workCallsBefore + (alias === "work" ? 1 : 0))
+        assert.equal(totalCalls(personalMcp), personalCallsBefore + (alias === "personal" ? 1 : 0))
+        await run.replyPermission(replayAsk, replayRequest.id, "reject")
+        const replayRefused = await replaying
+        assert.equal(replayRefused.ok, false, `${action.id} ${alias} declined replay is refused`)
+        assert.equal(replayRefused.code, "PERMISSION_DENIED")
+        assert.equal(provider.attempts.length, 1)
+        assert.equal(provider.effects.length, 1)
+        assert.deepEqual(provider.state, expectedState)
+        assert.equal(totalCalls(workMcp), workCallsBefore + (alias === "work" ? 1 : 0))
+        assert.equal(totalCalls(personalMcp), personalCallsBefore + (alias === "personal" ? 1 : 0))
+      }
     }
   } finally {
     await host.close()

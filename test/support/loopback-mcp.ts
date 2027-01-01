@@ -8,6 +8,7 @@ interface LoopbackMcp {
   readonly requests: () => number
   readonly methods: () => Readonly<Record<string, number>>
   readonly toolCalls: () => Readonly<Record<string, number>>
+  readonly toolCallRecords: () => readonly { readonly name: string; readonly arguments: unknown }[]
   close(): Promise<void>
 }
 
@@ -52,6 +53,7 @@ export async function startLoopbackMcp(options: LoopbackMcpOptions = {}): Promis
   let requests = 0
   const methods: Record<string, number> = {}
   const toolCalls: Record<string, number> = {}
+  const callRecords: { readonly name: string; readonly arguments: unknown }[] = []
   const tools = options.tools ?? TOOLS
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     requests += 1
@@ -103,14 +105,16 @@ export async function startLoopbackMcp(options: LoopbackMcpOptions = {}): Promis
           reply({ tools: toolList(tools) })
         } else if (method === "tools/call") {
           const name = typeof message.params?.["name"] === "string" ? message.params["name"] : ""
-          const args = message.params?.["arguments"] ?? {}
+          const params = message.params ?? {}
+          const args = Object.hasOwn(params, "arguments") ? params["arguments"] : {}
           toolCalls[name] = (toolCalls[name] ?? 0) + 1
+          callRecords.push({ name, arguments: structuredClone(args) })
           let output: unknown
           try {
             output =
               options.call === undefined
                 ? { synthetic: name, arguments: args }
-                : await options.call(name, (typeof args === "object" && args !== null ? args : {}) as Readonly<Record<string, unknown>>)
+                : await options.call(name, args as Readonly<Record<string, unknown>>)
           } catch (error) {
             fail(-32000, error instanceof Error ? error.message : String(error))
             continue
@@ -141,6 +145,7 @@ export async function startLoopbackMcp(options: LoopbackMcpOptions = {}): Promis
     requests: () => requests,
     methods: () => ({ ...methods }),
     toolCalls: () => ({ ...toolCalls }),
+    toolCallRecords: () => callRecords.map((record) => ({ name: record.name, arguments: structuredClone(record.arguments) })),
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     },
