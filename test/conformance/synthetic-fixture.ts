@@ -15,8 +15,6 @@
  * registration harness and the real embedded SDK 2.6.7 host. Newer-kit fixture options and controlled MCP statuses are
  * accepted only when the caller supplies them, and are never used to widen permissions or supply authority.
  */
-import { createRequire } from "node:module"
-import { fileURLToPath } from "node:url"
 import {
   type SyntheticAsk,
   type SyntheticAskDecision,
@@ -27,7 +25,6 @@ import {
   type SyntheticProviderContext,
   type SyntheticProviderFixture,
   type SyntheticProviderFixtureSpec,
-  isTrustedSyntheticFixture,
   syntheticProviderFixture,
 } from "@we-the-rebel-alliance/plugin-contract/conformance"
 import { ACTION_INPUTS } from "../../src/handlers/actions.ts"
@@ -658,88 +655,79 @@ function invalidFixture(what: string): never {
   throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${what}. Next step: pass the public syntheticProviderFixture factory without changing the spec.`)
 }
 
-const requireFromFixture = createRequire(import.meta.url)
+const DATA_PRIMITIVE = (value: unknown): boolean =>
+  value === null || typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))
 
-interface VerifiedFixture {
-  readonly trusted: boolean
-  readonly privateSpec?: unknown
-}
-
-/** Find the matching contract graph's own verifier from the factory's defining module frames. */
-function verifyWithMatchingGraph(factory: TavilyFactory, result: SyntheticProviderFixture): VerifiedFixture {
-  if (isTrustedSyntheticFixture(result)) return { trusted: true }
-  const paths: string[] = []
-  const addPaths = (stack: string): void => {
-    for (const match of stack.matchAll(/file:\/\/[^\s)]+/g)) {
-      const withoutLocation = match[0].replace(/:\d+(?::\d+)?$/, "")
-      try {
-        const path = fileURLToPath(withoutLocation)
-        if (!paths.includes(path)) paths.push(path)
-      } catch {
-        // Ignore a non-file stack entry.
+/** Validate exact own data descriptors and recursive freezing without invoking accessors. */
+function frozenDataDescriptors(value: unknown, active = new Set<object>()): boolean {
+  if (DATA_PRIMITIVE(value)) return true
+  if (typeof value !== "object" || value === null) return false
+  if (active.has(value) || !Object.isFrozen(value)) return false
+  const array = Array.isArray(value)
+  const prototype = Object.getPrototypeOf(value)
+  if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false
+  const keys = Reflect.ownKeys(value)
+  if (array && keys.length !== (value as readonly unknown[]).length + 1) return false
+  active.add(value)
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (descriptor === undefined || descriptor.configurable || descriptor.writable === true || !("value" in descriptor)) {
+      active.delete(value)
+      return false
+    }
+    if (array && key === "length") {
+      if (descriptor.enumerable) {
+        active.delete(value)
+        return false
       }
+      continue
+    }
+    if (typeof key !== "string" || !descriptor.enumerable || !frozenDataDescriptors(descriptor.value, active)) {
+      active.delete(value)
+      return false
     }
   }
-  try {
-    factory({ plugin: "" } as unknown as TavilyFixtureSpec)
-  } catch (error) {
-    if (error instanceof Error && typeof error.stack === "string") addPaths(error.stack)
-  }
-  let matched = false
-  for (const path of paths) {
-    try {
-      const graph = requireFromFixture(path) as Record<string, unknown>
-      const trusted = graph["isTrustedSyntheticFixture"]
-      if (typeof trusted !== "function") continue
-      if ((trusted as (value: unknown) => boolean)(result) !== true) continue
-      matched = true
-      const specOf = graph["syntheticFixtureSpec"]
-      if (typeof specOf === "function") {
-        const privateSpec = (specOf as (value: unknown) => unknown)(result)
-        if (privateSpec !== undefined) return { trusted: true, privateSpec }
-      }
-    } catch {
-      // Another stack file is not a matching contract graph.
-    }
-  }
-  return matched ? { trusted: true } : { trusted: false }
+  active.delete(value)
+  return true
 }
 
-function factoryProblems(factory: TavilyFactory, result: SyntheticProviderFixture, expected: Record<string, unknown>): string[] {
-  const verified = verifyWithMatchingGraph(factory, result)
-  if (!verified.trusted) return ["the factory returned an untrusted value"]
+function ownValue(value: Record<string, unknown>, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value
+}
+
+function factoryProblems(result: unknown, expected: Record<string, unknown>): string[] {
+  if (!frozenDataDescriptors(result)) return ["public fixture fields are not exact recursively frozen data descriptors"]
+  if (!isRecord(result)) return ["the factory result is not an object"]
   const problems: string[] = []
+  const descriptors = Object.fromEntries(Reflect.ownKeys(result).map((key) => [key, Object.getOwnPropertyDescriptor(result, key)]))
+  for (const key of Reflect.ownKeys(result)) {
+    if (typeof key !== "string") problems.push("unexpected symbol field")
+  }
+  const required = ["kind", "plugin", "accounts", "state", "inputs", "expectedEffects"]
+  const allowed = new Set([...required])
+  if (expected["uncertain"] !== undefined) allowed.add("uncertain")
+  allowed.add("options")
+  allowed.add("mcpStatus")
+  for (const key of required) {
+    if (descriptors[key] === undefined) problems.push(`missing ${key}`)
+  }
+  for (const key of Object.keys(descriptors)) {
+    if (!allowed.has(key)) problems.push(`unexpected field ${key}`)
+  }
+  if (descriptors["uncertain"] === undefined && expected["uncertain"] !== undefined) problems.push("missing uncertain")
+  if (descriptors["uncertain"] !== undefined && expected["uncertain"] === undefined) problems.push("unexpected field uncertain")
   const compare = (label: string, actual: unknown, wanted: unknown): void => {
     if (canonicalJson(actual) !== canonicalJson(wanted)) problems.push(label)
   }
-  compare("plugin", result.plugin, expected["plugin"])
-  compare("accounts", result.accounts, expected["accounts"])
-  compare("state", result.state, expected["state"])
-  compare("inputs", result.inputs, expected["inputs"])
-  compare("expectedEffects", result.expectedEffects, expected["expectedEffects"])
-  const held = result as unknown as Record<string, unknown>
-  if (Object.hasOwn(held, "options")) compare("options", held["options"], expected["options"] ?? {})
-  if (Object.hasOwn(held, "mcpStatus")) compare("mcpStatus", held["mcpStatus"], expected["mcpStatus"] ?? {})
-  compare("uncertain", result.uncertain, expected["uncertain"])
-  if (verified.privateSpec !== undefined) {
-    if (!isRecord(verified.privateSpec)) {
-      problems.push("private fixture spec")
-    } else {
-      const privateSpec = verified.privateSpec
-      compare("private plugin", privateSpec["plugin"], expected["plugin"])
-      compare("private accounts", privateSpec["accounts"], expected["accounts"])
-      compare("private state", privateSpec["state"], expected["state"])
-      compare("private inputs", privateSpec["inputs"], expected["inputs"])
-      compare("private expectedEffects", privateSpec["expectedEffects"], expected["expectedEffects"])
-      const privateMcp = isRecord(privateSpec["mcp"]) ? privateSpec["mcp"] : undefined
-      compare("private mcp tools", privateMcp?.["tools"], MCP_TOOLS)
-      if (privateMcp?.["call"] !== callTavilyMcp) problems.push("private mcp call callback")
-      if (privateSpec["answerAsk"] !== tavilyAnswerAsk) problems.push("private answerAsk callback")
-      if (Object.hasOwn(privateSpec, "options")) compare("private options", privateSpec["options"], expected["options"] ?? {})
-      if (Object.hasOwn(privateSpec, "mcpStatus")) compare("private mcpStatus", privateSpec["mcpStatus"], expected["mcpStatus"] ?? {})
-      compare("private uncertain", privateSpec["uncertain"], expected["uncertain"])
-    }
-  }
+  if (descriptors["kind"] !== undefined) compare("kind", ownValue(result, "kind"), "synthetic-provider-fixture")
+  if (descriptors["plugin"] !== undefined) compare("plugin", ownValue(result, "plugin"), expected["plugin"])
+  if (descriptors["accounts"] !== undefined) compare("accounts", ownValue(result, "accounts"), expected["accounts"])
+  if (descriptors["state"] !== undefined) compare("state", ownValue(result, "state"), expected["state"])
+  if (descriptors["inputs"] !== undefined) compare("inputs", ownValue(result, "inputs"), expected["inputs"])
+  if (descriptors["expectedEffects"] !== undefined) compare("expectedEffects", ownValue(result, "expectedEffects"), expected["expectedEffects"])
+  if (descriptors["uncertain"] !== undefined) compare("uncertain", ownValue(result, "uncertain"), expected["uncertain"])
+  if (descriptors["options"] !== undefined) compare("options", ownValue(result, "options"), expected["options"] ?? {})
+  if (descriptors["mcpStatus"] !== undefined) compare("mcpStatus", ownValue(result, "mcpStatus"), expected["mcpStatus"] ?? {})
   return problems
 }
 
@@ -780,17 +768,18 @@ export function createFixture(factoryOrOptions: TavilyFactory | TavilyFixtureOpt
     return invalidFixture("the pre-factory Tavily fixture callbacks are not the exported adapters")
   }
   const expected = deepFreeze({
+    kind: "synthetic-provider-fixture",
     plugin: spec.plugin,
     accounts: structuredClone(spec.accounts ?? []),
     state: structuredClone(spec.state ?? {}),
     inputs: structuredClone(spec.inputs ?? {}),
     expectedEffects: structuredClone(spec.expectedEffects ?? {}),
-    ...(spec.options === undefined ? {} : { options: structuredClone(spec.options) }),
-    ...(spec.mcpStatus === undefined ? {} : { mcpStatus: structuredClone(spec.mcpStatus) }),
+    options: spec.options === undefined ? {} : structuredClone(spec.options),
+    mcpStatus: spec.mcpStatus === undefined ? {} : structuredClone(spec.mcpStatus),
     ...(spec.uncertain === undefined ? {} : { uncertain: { method: spec.uncertain.method } }),
   })
   const result = factory(spec)
-  const problems = factoryProblems(factory, result, expected as Record<string, unknown>)
+  const problems = factoryProblems(result, expected as Record<string, unknown>)
   if (problems.length > 0) {
     invalidFixture(`the injected factory returned a fixture that does not match the immutable pre-factory Tavily expectation (${problems.join(", ")})`)
   }

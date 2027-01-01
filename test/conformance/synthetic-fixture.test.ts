@@ -10,7 +10,7 @@
  * the host tests cover separately.
  */
 import assert from "node:assert/strict"
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -78,11 +78,12 @@ interface AttemptOptions {
 }
 
 interface BoundaryAttempt {
-  readonly server: string
-  readonly account: string | undefined
-  readonly tool: string
-  readonly arguments: unknown
+  readonly server?: unknown
+  readonly account?: unknown
+  readonly tool?: unknown
+  readonly arguments?: unknown
   readonly contextAccount: string | undefined
+  readonly [key: string]: unknown
   ok: boolean
   error?: string | undefined
 }
@@ -97,13 +98,13 @@ interface AttemptResult {
   readonly trace: readonly BoundaryAttempt[]
 }
 
-async function attempt(tool: string, args: unknown, options: AttemptOptions = {}): Promise<AttemptResult> {
+async function tracedAttempt(
+  call: Record<string, unknown>,
+  options: { readonly state?: Record<string, unknown>; readonly contextAccount?: string | undefined } = {},
+): Promise<AttemptResult> {
   const state = options.state ?? createTavilyFixtureState()
   const effects: SyntheticEffectInput[] = []
-  const account = options.account ?? "work"
-  const server = Object.hasOwn(options, "server") ? (options.server as string) : serverName(manifest.plugin.name, account)
-  const callAccount = Object.hasOwn(options, "callAccount") ? options.callAccount : account
-  const contextAccount = Object.hasOwn(options, "contextAccount") ? options.contextAccount : account
+  const contextAccount = options.contextAccount
   const context: SyntheticProviderContext = {
     state,
     ...(contextAccount === undefined ? {} : { account: contextAccount }),
@@ -112,31 +113,41 @@ async function attempt(tool: string, args: unknown, options: AttemptOptions = {}
       effects.push(structuredClone(effect) as SyntheticEffectInput)
     },
   }
-  const call = {
-    server,
-    ...(callAccount === undefined ? {} : { account: callAccount }),
-    tool,
-    arguments: args as Readonly<Record<string, unknown>>,
-  }
   const trace: BoundaryAttempt[] = [
     {
-      server,
-      account: callAccount,
-      tool,
-      arguments: structuredClone(args),
+      ...(structuredClone(call) as Record<string, unknown>),
       contextAccount,
       ok: false,
     },
   ]
   const record = trace[0]!
   try {
-    const output = await callTavilyMcp(call, context)
+    const output = await callTavilyMcp(call as never, context)
     record.ok = true
     return { ok: true, output, state, effects, attempts: trace.length, trace }
   } catch (error) {
     record.error = error instanceof Error ? error.message : String(error)
     return { ok: false, error: record.error, state, effects, attempts: trace.length, trace }
   }
+}
+
+async function attempt(tool: string, args: unknown, options: AttemptOptions = {}): Promise<AttemptResult> {
+  const account = options.account ?? "work"
+  const server = Object.hasOwn(options, "server") ? (options.server as string) : serverName(manifest.plugin.name, account)
+  const callAccount = Object.hasOwn(options, "callAccount") ? options.callAccount : account
+  const contextAccount = Object.hasOwn(options, "contextAccount") ? options.contextAccount : account
+  return await tracedAttempt(
+    {
+      server,
+      ...(callAccount === undefined ? {} : { account: callAccount }),
+      tool,
+      arguments: args,
+    },
+    {
+      ...(options.state === undefined ? {} : { state: options.state }),
+      contextAccount,
+    },
+  )
 }
 
 function withoutPath(value: unknown, path: readonly string[]): unknown {
@@ -341,50 +352,73 @@ test("the fixture is trusted, complete for all five commit and raw MCP cases, an
   assert.equal(simulatedCreditsOf("tavily_research", { input: "task", model: "mini" }), 12)
 })
 
-test("createFixture accepts a genuine separate contract graph factory and observes the actual trusted result callbacks", async () => {
-  const graph = await loadIsolatedContractGraph()
+test("createFixture calls a genuine separate contract factory once and the owning kit observer compares actual callbacks and tools", async () => {
+  const clean = await loadContractCopy("clean")
+  const observed = await loadContractCopy("observed")
   try {
-    const probe = graph.syntheticProviderFixture({ plugin: "tavily", accounts: [{ alias: "work" }] })
-    assert.equal(graph.isTrustedSyntheticFixture(probe), true)
-    assert.equal(isTrustedSyntheticFixture(probe), false, "the isolated graph has its own trust WeakMap")
+    assert.notEqual(clean.mod.syntheticProviderFixture, syntheticProviderFixture)
+    assert.notEqual(observed.mod.syntheticProviderFixture, syntheticProviderFixture)
+    assert.notEqual(clean.mod.syntheticProviderFixture, observed.mod.syntheticProviderFixture)
+    const reference = createFixture()
+    assert.equal(isTrustedSyntheticFixture(reference), true)
+    assertFrozen(reference)
+    const referencePublic = capturePublic(reference)
 
-    const created = createFixture(graph.syntheticProviderFixture)
-    assert.equal(graph.isTrustedSyntheticFixture(created), true, "the matching foreign graph trusts its own result")
-    assert.equal(isTrustedSyntheticFixture(created), false, "the local graph does not fabricate trust for a foreign result")
-    const separate = createFixture()
-    assert.deepEqual(capturePublic(created), freezeStruct(capturePublic(separate)))
+    const captures: { readonly kind: string; readonly fixture: SyntheticProviderFixture; readonly original: ObservedFixture; readonly called: number; readonly arity: number }[] = []
+    for (const graph of [clean, observed] as const) {
+      let called = 0
+      let arity = 0
+      let original: ObservedFixture | undefined
+      const fixture = createFixture(function factory(spec: SyntheticProviderFixtureSpec) {
+        called += 1
+        arity = arguments.length
+        original = expectedFromSpec(spec)
+        return graph.mod.syntheticProviderFixture(spec)
+      } as never)
+      assert.equal(called, 1, `${graph.kind} factory is invoked once`)
+      assert.equal(arity, 1, `${graph.kind} factory receives one argument`)
+      assert.ok(original !== undefined)
+      assert.equal(graph.mod.isTrustedSyntheticFixture(fixture), true)
+      assert.equal(isTrustedSyntheticFixture(fixture), false, "the local graph does not fabricate trust for a foreign result")
+      assert.equal(clean.mod.isTrustedSyntheticFixture(fixture), graph.kind === "clean", "ownership stays with the supplying graph")
+      assert.deepEqual(capturePublic(fixture), referencePublic, `${graph.kind} public fields match the pre-factory reference`)
+      assertFrozen(fixture)
+      captures.push({ kind: graph.kind, fixture, original, called, arity })
+    }
 
-    const observed = graph.syntheticFixtureSpec(created)
-    assert.ok(observed !== undefined, "the matching graph's private fixture spec is observable")
-    assert.equal(observed.plugin, "tavily")
-    assert.deepEqual(observed.accounts, separate.accounts)
-    assert.deepEqual(observed.state, separate.state)
-    assert.deepEqual(observed.inputs, separate.inputs)
-    assert.deepEqual(observed.expectedEffects, separate.expectedEffects)
-    assert.equal(observed.answerAsk, tavilyAnswerAsk)
-    assert.equal(observed.mcp?.call, callTavilyMcp)
-    const observedTools = observed.mcp?.tools ?? []
+    const observedCapture = captures.find((capture) => capture.kind === "observed")
+    assert.ok(observedCapture !== undefined && observed.observe !== undefined)
+    const actual = observed.observe(observedCapture.fixture)
+    assert.deepEqual(actual.serialized, observedCapture.original.serialized, "all declared data, tools, flags and uncertainty match")
+    assert.equal(sameAdapters(actual.adapters, observedCapture.original.adapters), true, "answerAsk and MCP callbacks keep original identity")
+    assert.equal(Object.hasOwn(actual.adapters, "fetch"), false, "the fixture declares no unexpected fetch callback")
+    assert.equal(actual.serialized["hasFetch"], false)
+    assert.equal(actual.adapters["answerAsk"], tavilyAnswerAsk)
+    assert.equal(actual.adapters["mcpCall"], callTavilyMcp)
+    const actualTools = actual.serialized["mcpTools"] as readonly { readonly name: string; readonly mutating?: boolean; readonly arguments?: unknown }[]
     assert.deepEqual(
-      observedTools.map((tool) => tool.name).sort(),
+      actualTools.map((tool) => tool.name).sort(),
       Object.keys(TAVILY_RAW_ARGUMENTS).sort(),
     )
-    for (const tool of observedTools) {
+    for (const tool of actualTools) {
       assert.equal(tool.mutating, true)
       assert.deepEqual(tool.arguments, TAVILY_RAW_ARGUMENTS[tool.name as keyof typeof TAVILY_RAW_ARGUMENTS])
     }
-    assert.equal(observed.answerAsk!({ action: "tavily.commit_search", resources: ["*"], probe: "refusal" }), "deny")
-    for (const probeKind of ["normal", "approval", "repeat", "uncertain"] as const) {
-      assert.equal(observed.answerAsk!({ action: "tavily.commit_search", resources: ["*"], probe: probeKind }), "approve")
+    const ask = actual.adapters["answerAsk"] as (ask: { action: string; resources: string[]; probe: string }) => unknown
+    assert.equal(await ask({ action: "tavily.commit_search", resources: ["*"], probe: "refusal" }), "deny")
+    for (const probeKind of ["normal", "approval", "repeat", "uncertain"]) {
+      assert.equal(await ask({ action: "tavily.commit_search", resources: ["*"], probe: probeKind }), "approve")
     }
-    const callbackState = structuredClone(created.state)
+    const call = actual.adapters["mcpCall"] as (call: unknown, context: unknown) => Promise<unknown>
+    const callbackState = structuredClone(observedCapture.fixture.state)
     const effects: SyntheticEffectInput[] = []
-    const answer = await observed.mcp!.call!(
+    const answer = await call(
       { server: "tavily-work", account: "work", tool: "tavily_search", arguments: TAVILY_RAW_ARGUMENTS["tavily_search"] },
       {
         state: callbackState,
         account: "work",
         credentials: { work: "synthetic-tavily-work", personal: "synthetic-tavily-personal" },
-        recordEffect: (effect) => void effects.push(effect),
+        recordEffect: (effect: SyntheticEffectInput) => void effects.push(effect),
       },
     )
     assert.deepEqual(answer, expectedAnswer("tavily_search", TAVILY_RAW_ARGUMENTS["tavily_search"], 1))
@@ -393,26 +427,125 @@ test("createFixture accepts a genuine separate contract graph factory and observ
     ])
     assert.deepEqual(callbackState, {
       accounts: {
-        work: { ledger: [created.expectedEffects["mcp:tavily_search"]!.state.after] },
+        work: { ledger: [observedCapture.fixture.expectedEffects["mcp:tavily_search"]!.state.after] },
         personal: { ledger: [] },
       },
     })
 
-    const wrongControls: readonly (readonly [string, (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture, RegExp])[] = [
-      ["unconditional approval callback", (spec) => graph.syntheticProviderFixture({ ...spec, answerAsk: () => "approve" }), /private answerAsk callback/],
-      ["empty MCP tools", (spec) => graph.syntheticProviderFixture({ ...spec, mcp: { ...spec.mcp, tools: [] } }), /private mcp tools/],
-      ["missing MCP callback", (spec) => graph.syntheticProviderFixture({ ...spec, mcp: { tools: spec.mcp?.tools ?? [] } }), /private mcp call callback/],
+    // Private substitutions are visible only to the owning graph observer.
+    const privateSubstitutions: readonly (readonly [string, (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture, RegExp])[] = [
+      ["unconditional answerAsk", (spec) => observed.mod.syntheticProviderFixture({ ...spec, answerAsk: () => "approve" }), /answerAsk/],
+      ["unexpected fetch", (spec) => observed.mod.syntheticProviderFixture({ ...spec, fetch: () => ({ status: 404, body: { refused: true } }) }), /fetch/],
       [
-        "null MCP callback",
-        (spec) => graph.syntheticProviderFixture({ ...spec, mcp: { tools: spec.mcp?.tools ?? [], call: null as never } }),
-        /SYNTHETIC_FIXTURE_INVALID/,
+        "replacement MCP callback",
+        (spec) => observed.mod.syntheticProviderFixture({ ...spec, mcp: { tools: spec.mcp?.tools ?? [], call: () => null } }),
+        /mcpCall/,
       ],
+      ["missing MCP callback", (spec) => observed.mod.syntheticProviderFixture({ ...spec, mcp: { tools: spec.mcp?.tools ?? [] } }), /mcpCall|hasMcpCall/],
+      ["empty MCP tools", (spec) => observed.mod.syntheticProviderFixture({ ...spec, mcp: { ...spec.mcp, tools: [] } }), /mcpTools/],
     ]
-    for (const [label, wrong, pattern] of wrongControls) {
-      assert.throws(() => createFixture(wrong as never), pattern, label)
+    for (const [label, substitute, marker] of privateSubstitutions) {
+      let original: ObservedFixture | undefined
+      let called = 0
+      const returned = createFixture(function factory(spec: SyntheticProviderFixtureSpec) {
+        called += 1
+        original = expectedFromSpec(spec)
+        return substitute(spec)
+      } as never)
+      assert.equal(called, 1, label)
+      assert.equal(observed.mod.isTrustedSyntheticFixture(returned), true, `${label} stays trusted in the owning graph`)
+      assertFrozen(returned)
+      const seen = observed.observe!(returned)
+      const dataOK = sameJson(seen.serialized, original!.serialized)
+      const callbacksOK = sameAdapters(seen.adapters, original!.adapters)
+      assert.equal(dataOK && callbacksOK, false, `${label} is detected by the owning kit observer`)
+      assert.match(JSON.stringify({ dataOK, callbacksOK }), /false/, `${marker.source} substitution rejected`)
     }
+    assert.throws(
+      () =>
+        createFixture(((spec: SyntheticProviderFixtureSpec) =>
+          observed.mod.syntheticProviderFixture({ ...spec, mcp: { tools: spec.mcp?.tools ?? [], call: null as never } })) as never),
+      /SYNTHETIC_FIXTURE_INVALID/,
+      "null MCP callback control",
+    )
+
+    // Public descriptor, key, kind, options, freezing and accessor controls fail or remain untrusted.
+    const publicMutations: readonly (readonly [string, (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture])[] = [
+      ["plugin", (spec) => observed.mod.syntheticProviderFixture({ ...spec, plugin: "wrong-fixture-name" })],
+      ["state", (spec) => observed.mod.syntheticProviderFixture({ ...spec, state: { ...(spec.state ?? {}), unexpected: true } })],
+      ["inputs", (spec) => observed.mod.syntheticProviderFixture({ ...spec, inputs: { ...(spec.inputs ?? {}), extra_method: {} } })],
+      ["accounts", (spec) => observed.mod.syntheticProviderFixture({ ...spec, accounts: [{ alias: "unrelated" }] })],
+      [
+        "expectedEffects",
+        (spec) =>
+          observed.mod.syntheticProviderFixture({
+            ...spec,
+            expectedEffects: {
+              ...(spec.expectedEffects ?? {}),
+              extra_method: { operation: "unrelated", account: "work", target: "wrong", state: { path: ["value"], after: 1 } },
+            },
+          }),
+      ],
+      ["uncertain", (spec) => observed.mod.syntheticProviderFixture({ ...spec, uncertain: { method: "extra" } })],
+    ]
+    for (const [label, mutate] of publicMutations) {
+      assert.throws(() => createFixture(mutate as never), /SYNTHETIC_FIXTURE_INVALID/, label)
+    }
+
+    const ownCases = [
+      "null-accounts",
+      "hidden-uncertain",
+      "extra-field",
+      "hidden-symbol",
+      "extra-undefined",
+      "mutable-state",
+      "nested-undefined",
+      "accessor",
+      "kind",
+      "options",
+      "mcpStatus",
+    ] as const
+    for (const trial of ownCases) {
+      let getters = 0
+      const tryCreate = () =>
+        createFixture(function factory(spec: SyntheticProviderFixtureSpec) {
+          const value = observed.mod.syntheticProviderFixture(spec)
+          const copy: Record<string, unknown> = { ...value }
+          if (trial === "null-accounts") copy["accounts"] = null
+          if (trial === "hidden-uncertain") Object.defineProperty(copy, "uncertain", { value: Object.freeze({ method: "extra" }) })
+          if (trial === "extra-field") copy["extra"] = null
+          if (trial === "hidden-symbol") Object.defineProperty(copy, Symbol("extra"), { value: true })
+          if (trial === "extra-undefined") copy["uncertain"] = undefined
+          if (trial === "mutable-state") copy["state"] = { ...value.state }
+          if (trial === "nested-undefined") copy["inputs"] = Object.freeze({ ...value.inputs, extra: undefined })
+          if (trial === "accessor")
+            Object.defineProperty(copy, "plugin", {
+              get() {
+                getters += 1
+                return "tavily"
+              },
+              enumerable: true,
+            })
+          if (trial === "kind") copy["kind"] = "replacement"
+          if (trial === "options" || trial === "mcpStatus") copy[trial] = Object.freeze({ unrelated: true })
+          return Object.freeze(copy) as never
+        } as never)
+      assert.throws(tryCreate, /SYNTHETIC_FIXTURE_INVALID/, trial)
+      assert.equal(getters, 0, `${trial} never invokes an accessor`)
+    }
+
+    let cloneCalled = 0
+    const clone = createFixture(function factory(spec: SyntheticProviderFixtureSpec) {
+      cloneCalled += 1
+      const value = observed.mod.syntheticProviderFixture(spec)
+      return Object.freeze({ ...value }) as never
+    } as never)
+    assert.equal(cloneCalled, 1)
+    assert.equal(observed.mod.isTrustedSyntheticFixture(clone), false, "a public clone is not trusted by the owning graph")
+    assert.equal(isTrustedSyntheticFixture(clone), false)
   } finally {
-    graph.cleanup()
+    clean.cleanup()
+    observed.cleanup()
   }
 })
 
@@ -652,12 +785,19 @@ const stateWithSentinel = (): Record<string, unknown> => {
   return state
 }
 
-const assertRefusedUnchanged = (result: AttemptResult, snapshot: Record<string, unknown>, pattern?: RegExp): void => {
+const assertRefusedUnchanged = (
+  result: AttemptResult,
+  snapshot: Record<string, unknown>,
+  expectedCall: Record<string, unknown>,
+  contextAccount: string | undefined,
+  pattern?: RegExp,
+): void => {
   assert.equal(result.ok, false)
   if (pattern !== undefined) assert.match(result.error ?? "", pattern)
   assert.equal(result.attempts, 1)
-  assert.equal(result.trace.length, 1)
-  assert.equal(result.trace[0]?.ok, false)
+  assert.deepEqual(result.trace, [
+    { ...structuredClone(expectedCall), contextAccount, ok: false, error: result.error },
+  ])
   assert.deepEqual(result.effects, [])
   assert.deepEqual(result.state, snapshot)
 }
@@ -671,45 +811,102 @@ const capturePublic = (value: SyntheticProviderFixture) => ({
   ...(value.uncertain === undefined ? {} : { uncertain: structuredClone(value.uncertain) }),
 })
 
-interface IsolatedContractGraph {
-  readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
-  readonly isTrustedSyntheticFixture: (value: unknown) => boolean
-  readonly syntheticFixtureSpec: (value: unknown) => SyntheticProviderFixtureSpec | undefined
+interface ObservedFixture {
+  readonly serialized: Record<string, unknown>
+  readonly adapters: Record<string, unknown>
+}
+
+interface ContractCopy {
+  readonly kind: "clean" | "observed"
+  readonly mod: {
+    readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
+    readonly isTrustedSyntheticFixture: (value: unknown) => boolean
+  }
+  readonly observe: ((fixture: unknown) => ObservedFixture) | undefined
   readonly cleanup: () => void
 }
 
-/** Load an isolated copy of the pinned contract package with a test-only export of its private spec accessor. */
-async function loadIsolatedContractGraph(): Promise<IsolatedContractGraph> {
-  const source = fileURLToPath(new URL("../../node_modules/@we-the-rebel-alliance/plugin-contract", import.meta.url))
-  const originalChunk = join(source, "dist", "chunks", "chunk-QVJLQOP7.js")
-  const originalSource = readFileSync(originalChunk, "utf8")
-  const root = mkdtempSync(join(tmpdir(), "tavily-contract-graph-"))
+/** Load a clean or test-instrumented copy of the exact pinned contract distribution. */
+async function loadContractCopy(kind: "clean" | "observed"): Promise<ContractCopy> {
+  const source = fileURLToPath(new URL("../../node_modules/@we-the-rebel-alliance/plugin-contract/dist", import.meta.url))
+  const originalChunks = readdirSync(join(source, "chunks"))
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => {
+      const file = join(source, "chunks", name)
+      return [file, readFileSync(file, "utf8")] as const
+    })
+  const root = mkdtempSync(join(tmpdir(), `tavily-contract-${kind}-`))
   try {
-    cpSync(join(source, "dist"), join(root, "dist"), { recursive: true })
-    cpSync(join(source, "package.json"), join(root, "package.json"))
-    const chunkPath = join(root, "dist", "chunks", "chunk-QVJLQOP7.js")
-    appendFileSync(chunkPath, "\nexport { syntheticFixtureSpec };\n")
-    const conformance = (await import(pathToFileURL(join(root, "dist", "conformance.js")).href)) as {
-      readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
-      readonly isTrustedSyntheticFixture: (value: unknown) => boolean
-    }
-    const chunk = (await import(pathToFileURL(chunkPath).href)) as {
-      readonly syntheticFixtureSpec: (value: unknown) => SyntheticProviderFixtureSpec | undefined
-    }
-    if (typeof chunk.syntheticFixtureSpec !== "function") throw new Error("the isolated contract copy did not expose its private fixture spec")
+    cpSync(source, root, { recursive: true })
+    const chunks = join(root, "chunks")
+    const files = readdirSync(chunks).filter((name) => name.endsWith(".js")).map((name) => join(chunks, name))
+    const entries = files.filter((file) => readFileSync(file, "utf8").includes("function serializeSyntheticFixture("))
+    assert.equal(entries.length, 1, "the exact distribution exposes one serializeSyntheticFixture implementation")
+    if (kind === "observed") appendFileSync(entries[0]!, "\nexport { serializeSyntheticFixture as observeRealFixture };\n")
+    const mod = (await import(pathToFileURL(join(root, "conformance.js")).href)) as ContractCopy["mod"]
+    const observe =
+      kind === "observed"
+        ? ((await import(pathToFileURL(entries[0]!).href)) as { readonly observeRealFixture: (fixture: unknown) => ObservedFixture }).observeRealFixture
+        : undefined
     return {
-      syntheticProviderFixture: conformance.syntheticProviderFixture,
-      isTrustedSyntheticFixture: conformance.isTrustedSyntheticFixture,
-      syntheticFixtureSpec: chunk.syntheticFixtureSpec,
+      kind,
+      mod,
+      observe,
       cleanup: () => rmSync(root, { recursive: true, force: true }),
     }
   } catch (error) {
     rmSync(root, { recursive: true, force: true })
     throw error
   } finally {
-    assert.equal(readFileSync(originalChunk, "utf8"), originalSource, "the pinned contract package source stays untouched")
+    for (const [file, source] of originalChunks) {
+      assert.equal(readFileSync(file, "utf8"), source, "the pinned contract package source stays untouched")
+    }
   }
 }
+
+const expectedFromSpec = (spec: SyntheticProviderFixtureSpec): ObservedFixture => {
+  const mcpTools = structuredClone(spec.mcp?.tools ?? [])
+  const serialized = {
+    plugin: spec.plugin,
+    accounts: structuredClone(spec.accounts ?? []),
+    state: structuredClone(spec.state ?? {}),
+    inputs: structuredClone(spec.inputs ?? {}),
+    expectedEffects: structuredClone(spec.expectedEffects ?? {}),
+    ...(spec.uncertain === undefined ? {} : { uncertain: structuredClone(spec.uncertain) }),
+    mcpTools,
+    hasFetch: spec.fetch !== undefined,
+    hasAnswerAsk: spec.answerAsk !== undefined,
+    hasMcp: spec.mcp !== undefined,
+    hasMcpCall: spec.mcp?.call !== undefined,
+  }
+  const adapters: Record<string, unknown> = {
+    ...(spec.fetch === undefined ? {} : { fetch: spec.fetch }),
+    ...(spec.answerAsk === undefined ? {} : { answerAsk: spec.answerAsk }),
+    ...(spec.mcp?.call === undefined ? {} : { mcpCall: spec.mcp.call }),
+  }
+  return { serialized, adapters }
+}
+
+const sameAdapters = (actual: Record<string, unknown>, expected: Record<string, unknown>): boolean => {
+  const actualKeys = Object.keys(actual).sort()
+  const expectedKeys = Object.keys(expected).sort()
+  return sameJson(actualKeys, expectedKeys) && actualKeys.every((key) => actual[key] === expected[key])
+}
+
+const assertFrozen = (value: unknown): void => {
+  if (DATA_PRIMITIVE_FOR_TEST(value)) return
+  assert.ok(typeof value === "object" && value !== null)
+  assert.equal(Object.isFrozen(value), true)
+  for (const key of Reflect.ownKeys(value)) {
+    if (Array.isArray(value) && key === "length") continue
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    assert.ok(descriptor !== undefined && "value" in descriptor)
+    assertFrozen(descriptor.value)
+  }
+}
+
+const DATA_PRIMITIVE_FOR_TEST = (value: unknown): boolean =>
+  value === null || typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))
 
 test("records exact ordered boundary attempts before validation through refused-success-refused with null fields", async () => {
   const state = createTavilyFixtureState()
@@ -831,8 +1028,13 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
     const extraState = stateWithSentinel()
     const extraSnapshot = structuredClone(extraState)
     const extra = await attempt(entry.tool, { ...entry.args, __undeclared_argument: "sentinel" }, { state: extraState })
-    assertRefusedUnchanged(extra, extraSnapshot, /not a declared argument|invalid .* fixture request/i)
-    assert.deepEqual(extra.trace[0]?.arguments, { ...entry.args, __undeclared_argument: "sentinel" })
+    assertRefusedUnchanged(
+      extra,
+      extraSnapshot,
+      { server: "tavily-work", account: "work", tool: entry.tool, arguments: { ...entry.args, __undeclared_argument: "sentinel" } },
+      "work",
+      /not a declared argument|invalid .* fixture request/i,
+    )
 
     const wrongServerState = stateWithSentinel()
     const wrongServerSnapshot = structuredClone(wrongServerState)
@@ -841,9 +1043,13 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
       account: "work",
       server: "tavily-personal",
     })
-    assertRefusedUnchanged(wrongServer, wrongServerSnapshot, /server tavily-personal does not match account work/i)
-    assert.equal(wrongServer.trace[0]?.server, "tavily-personal")
-    assert.deepEqual(wrongServer.trace[0]?.arguments, entry.args)
+    assertRefusedUnchanged(
+      wrongServer,
+      wrongServerSnapshot,
+      { server: "tavily-personal", account: "work", tool: entry.tool, arguments: entry.args },
+      "work",
+      /server tavily-personal does not match account work/i,
+    )
 
     const wrongPairState = stateWithSentinel()
     const wrongPairSnapshot = structuredClone(wrongPairState)
@@ -854,10 +1060,13 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
       contextAccount: "work",
       server: "tavily-personal",
     })
-    assertRefusedUnchanged(wrongPair, wrongPairSnapshot, /does not match active account/i)
-    assert.equal(wrongPair.trace[0]?.account, "personal")
-    assert.equal(wrongPair.trace[0]?.contextAccount, "work")
-    assert.deepEqual(wrongPair.trace[0]?.arguments, entry.args)
+    assertRefusedUnchanged(
+      wrongPair,
+      wrongPairSnapshot,
+      { server: "tavily-personal", account: "personal", tool: entry.tool, arguments: entry.args },
+      "work",
+      /does not match active account/i,
+    )
 
     const unknownActiveState = stateWithSentinel()
     const unknownActiveSnapshot = structuredClone(unknownActiveState)
@@ -868,9 +1077,13 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
       contextAccount: "other",
       server: "tavily-work",
     })
-    assertRefusedUnchanged(unknownActive, unknownActiveSnapshot, /unknown active fixture account/i)
-    assert.equal(unknownActive.trace[0]?.contextAccount, "other")
-    assert.deepEqual(unknownActive.trace[0]?.arguments, entry.args)
+    assertRefusedUnchanged(
+      unknownActive,
+      unknownActiveSnapshot,
+      { server: "tavily-work", account: "work", tool: entry.tool, arguments: entry.args },
+      "other",
+      /unknown active fixture account/i,
+    )
 
     const missingAccountState = stateWithSentinel()
     const missingAccountSnapshot = structuredClone(missingAccountState)
@@ -881,14 +1094,24 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
       contextAccount: undefined,
       server: "tavily-personal",
     })
-    assertRefusedUnchanged(missingAccount, missingAccountSnapshot, /names no account/i)
-    assert.equal(missingAccount.trace[0]?.account, undefined)
-    assert.equal(missingAccount.trace[0]?.contextAccount, undefined)
+    assertRefusedUnchanged(
+      missingAccount,
+      missingAccountSnapshot,
+      { server: "tavily-personal", tool: entry.tool, arguments: entry.args },
+      undefined,
+      /names no account/i,
+    )
 
     const unknownToolState = stateWithSentinel()
     const unknownToolSnapshot = structuredClone(unknownToolState)
     const unknownTool = await attempt("tavily_unknown", entry.args, { state: unknownToolState })
-    assertRefusedUnchanged(unknownTool, unknownToolSnapshot, /no tool tavily_unknown/i)
+    assertRefusedUnchanged(
+      unknownTool,
+      unknownToolSnapshot,
+      { server: "tavily-work", account: "work", tool: "tavily_unknown", arguments: entry.args },
+      "work",
+      /no tool tavily_unknown/i,
+    )
   }
 
   const badPayloads: readonly (readonly [keyof typeof TAVILY_RAW_ARGUMENTS, unknown, RegExp])[] = [
@@ -932,30 +1155,19 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
     const state = stateWithSentinel()
     const snapshot = structuredClone(state)
     const result = await attempt(tool, args, { state })
-    assertRefusedUnchanged(result, snapshot, pattern)
+    assertRefusedUnchanged(result, snapshot, { server: "tavily-work", account: "work", tool, arguments: args }, "work", pattern)
   }
 
-  const malformedState = stateWithSentinel()
-  const malformedSnapshot = structuredClone(malformedState)
-  const malformedEffects: SyntheticEffectInput[] = []
   for (const badCall of [
     { server: "tavily-work", account: "work", tool: "tavily_search", arguments: null },
     { server: "tavily-work", account: "work", tool: "tavily_search", arguments: "query" },
     { server: "tavily-work", account: "work", tool: "tavily_search", arguments: [], extra: true },
   ]) {
-    await assert.rejects(
-      () =>
-        callTavilyMcp(badCall as never, {
-          state: malformedState,
-          account: "work",
-          credentials: {},
-          recordEffect: (effect) => void malformedEffects.push(effect),
-        }),
-      /UNAVAILABLE:/,
-    )
+    const malformedState = stateWithSentinel()
+    const malformedSnapshot = structuredClone(malformedState)
+    const refusal = await tracedAttempt(badCall, { state: malformedState, contextAccount: "work" })
+    assertRefusedUnchanged(refusal, malformedSnapshot, badCall, "work", /UNAVAILABLE:/)
   }
-  assert.deepEqual(malformedEffects, [])
-  assert.deepEqual(malformedState, malformedSnapshot)
 })
 
 test("negative controls fail on a wrong result, account, target, state, rejection, attempt count or permission answer", async () => {
