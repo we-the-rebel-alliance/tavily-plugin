@@ -298,34 +298,62 @@ const PREVIEW_EXPECTATIONS: Readonly<Record<string, PreviewExpectation>> = {
 
 type ManifestAction = (typeof manifest.actions)[number]
 
+function previewBodyFor(
+  commitMethod: string,
+  alias: Alias,
+  tool: Tool,
+  vendorInput: Readonly<Record<string, unknown>>,
+  ceiling: number,
+  summary: string,
+  changes: readonly string[],
+): Record<string, unknown> {
+  return {
+    method: commitMethod,
+    output: {
+      account: alias,
+      tool,
+      input: vendorInput,
+      credit_cost: {
+        kind: "provider-credits",
+        unit: "credits",
+        maxCredits: ceiling,
+        price: { status: "unknown", usdPerCredit: null, note: CREDIT_PRICE_NOTE },
+        schedule: { status: "unverified", source: null, retrievedOn: null, note: CREDIT_SCHEDULE_NOTE },
+        summary,
+      },
+      trust: "untrusted",
+    },
+    reaches: [{ id: `tavily-account:${alias}`, label: `Tavily account ${alias}` }],
+    changes,
+    cost: { kind: "unknown", unit: "credits", limit: ceiling, note: CREDIT_PRICE_NOTE },
+    trust: "untrusted",
+  }
+}
+
 function expectedPreviewBody(action: ManifestAction, alias: Alias): Record<string, unknown> {
   const tool = TOOL_OF_ACTION[action.id]!
   const expected = fixture.expectedEffects[action.commit]!
   const vendorInput = (expected.state.after as Record<string, unknown>)["input"] as Readonly<Record<string, unknown>>
   const ceiling = EXPECTED_CEILINGS[action.id]!
   const preview = PREVIEW_EXPECTATIONS[action.id]!
-  const creditCost = {
-    kind: "provider-credits",
-    unit: "credits",
-    maxCredits: ceiling,
-    price: { status: "unknown", usdPerCredit: null, note: CREDIT_PRICE_NOTE },
-    schedule: { status: "unverified", source: null, retrievedOn: null, note: CREDIT_SCHEDULE_NOTE },
-    summary: preview.summary,
-  }
-  return {
-    method: action.commit,
-    output: {
-      account: alias,
-      tool,
-      input: vendorInput,
-      credit_cost: creditCost,
-      trust: "untrusted",
-    },
-    reaches: [{ id: `tavily-account:${alias}`, label: `Tavily account ${alias}` }],
-    changes: preview.changes(alias, ceiling),
-    cost: { kind: "unknown", unit: "credits", limit: ceiling, note: CREDIT_PRICE_NOTE },
-    trust: "untrusted",
-  }
+  return previewBodyFor(action.commit, alias, tool, vendorInput, ceiling, preview.summary, preview.changes(alias, ceiling))
+}
+
+function expectedSecondSearchPreviewBody(alias: Alias): Record<string, unknown> {
+  const ceiling = EXPECTED_CEILINGS["tavily.search"]!
+  return previewBodyFor(
+    "commit_search",
+    alias,
+    "tavily_search",
+    { query: "Another budget search", search_depth: "basic" },
+    ceiling,
+    PREVIEW_EXPECTATIONS["tavily.search"]!.summary,
+    [
+      'Search the web for "Another budget search" at basic depth, returning Tavily\'s own number of results.',
+      UNTRUSTED_WEB,
+      spendLine(alias, ceiling),
+    ],
+  )
 }
 
 function expectedCommitAnswer(action: ManifestAction, alias: Alias): Record<string, unknown> {
@@ -354,21 +382,17 @@ function expectedCommitAnswer(action: ManifestAction, alias: Alias): Record<stri
   }
 }
 
-function assertCompletePreview(actual: unknown, action: ManifestAction, alias: Alias): string {
+function assertCompletePreview(actual: unknown, action: ManifestAction, alias: Alias, expectedBody = expectedPreviewBody(action, alias)): string {
   assert.ok(typeof actual === "object" && actual !== null && !Array.isArray(actual))
   const held = actual as Record<string, unknown>
   assert.equal(typeof held["planId"], "string")
   assert.notEqual(held["planId"], "")
   const body = { ...held }
   delete body["planId"]
-  assert.deepEqual(
-    body,
-    expectedPreviewBody(action, alias),
-    `${action.id} ${alias} complete preview response`,
-  )
+  assert.deepEqual(body, expectedBody, `${action.id} ${alias} complete preview response`)
   assert.deepEqual(
     Object.keys(held).sort(),
-    ["planId", ...Object.keys(expectedPreviewBody(action, alias))].sort(),
+    ["planId", ...Object.keys(expectedBody)].sort(),
     `${action.id} ${alias} exact preview response fields`,
   )
   return String(held["planId"])
@@ -381,6 +405,49 @@ function assertCompleteCommit(actual: unknown, action: ManifestAction, alias: Al
     ["output", "trust"],
     `${action.id} ${alias} exact commit response fields`,
   )
+}
+
+const RAW_PERMISSION_INPUTS: Readonly<Record<Tool, Readonly<Record<string, unknown>>>> = {
+  tavily_search: { query: "Fixture raw search query", search_depth: "basic" },
+  tavily_extract: { urls: '["https://example.test/fixture/raw-page"]', extract_depth: "basic", include_usage: true },
+  tavily_map: { url: "https://example.test/fixture/raw/", limit: 10, include_usage: true },
+  tavily_crawl: { url: "https://example.test/fixture/raw/", limit: 5, instructions: "Only the raw fixture pages", include_usage: true },
+  tavily_research: { input: "Fixture raw research task", model: "mini" },
+}
+
+function expectedCommitPermissionInput(action: ManifestAction, alias: Alias, planId: string): Record<string, unknown> {
+  const ceiling = EXPECTED_CEILINGS[action.id]!
+  const changes = PREVIEW_EXPECTATIONS[action.id]!.changes(alias, ceiling)
+  const reaches = [{ id: `tavily-account:${alias}`, label: `Tavily account ${alias}` }]
+  return {
+    account: alias,
+    planId,
+    cost: `price unknown: unit credits, limit ${ceiling}`,
+    reaches: JSON.stringify(reaches.map((reach) => JSON.stringify(reach))),
+    changes: JSON.stringify(changes),
+  }
+}
+
+function expectedReplayPermissionInput(alias: Alias, planId: string): Record<string, unknown> {
+  return { account: alias, planId }
+}
+
+function assertDisplayedPermissionInput(
+  request: { readonly metadata?: Readonly<Record<string, unknown>> },
+  expected: Readonly<Record<string, unknown>>,
+  label: string,
+): void {
+  assert.deepEqual(request.metadata?.["input"], expected, `${label} displayed permission input`)
+}
+
+function assertProviderUntouched(
+  provider: Pick<TavilyFixtureProvider, "attempts" | "effects" | "state">,
+  expectedState: Record<string, unknown>,
+  label: string,
+): void {
+  assert.deepEqual(provider.attempts, [], `${label} made no provider attempt`)
+  assert.deepEqual(provider.effects, [], `${label} recorded no provider effect`)
+  assert.deepEqual(provider.state, expectedState, `${label} left the full provider state unchanged`)
 }
 
 interface FixtureHost {
@@ -460,8 +527,15 @@ test("the byte-checked packed entry drives all five plan and commit pairs and al
   const host = await startFixtureHost(packed.pluginEntry)
   const { run, provider, workMcp, personalMcp } = host
   try {
+    const initial = createTavilyFixtureState()
+    assertProviderUntouched(provider, initial, "activation")
+    assert.equal(totalCalls(workMcp), 0, "activation made no work tool call")
+    assert.equal(totalCalls(personalMcp), 0, "activation made no personal tool call")
     const status = await rpc(run, "status", {})
     assert.equal(status.ok, true, status.message)
+    assertProviderUntouched(provider, initial, "status")
+    assert.equal(totalCalls(workMcp), 0, "status made no work tool call")
+    assert.equal(totalCalls(personalMcp), 0, "status made no personal tool call")
     const statusAnswer = status.answer as Record<string, unknown>
     assert.equal(statusAnswer["version"], packed.expectedVersion)
     assert.equal(statusAnswer["version"], version)
@@ -476,14 +550,20 @@ test("the byte-checked packed entry drives all five plan and commit pairs and al
         label: `Tavily (${alias})`,
         verified: false,
       })
+      assertProviderUntouched(provider, initial, `${alias} probe`)
+      assert.equal(totalCalls(workMcp), 0, `${alias} probe made no work tool call`)
+      assert.equal(totalCalls(personalMcp), 0, `${alias} probe made no personal tool call`)
     }
+    assertProviderUntouched(provider, initial, "before first action")
+    assert.equal(totalCalls(workMcp), 0, "before first action made no work tool call")
+    assert.equal(totalCalls(personalMcp), 0, "before first action made no personal tool call")
 
-    for (const action of manifest.actions) {
+    for (const [index, action] of manifest.actions.entries()) {
       const tool = TOOL_OF_ACTION[action.id]!
       const expected = fixture.expectedEffects[action.commit]!
       const vendorInput = (expected.state.after as Record<string, unknown>)["input"] as Readonly<Record<string, unknown>>
       const credits = creditsOf(action.commit)
-      provider.reset()
+      if (index > 0) provider.reset()
       const before: Record<string, unknown> = structuredClone(provider.state)
       const workBase = totalCalls(workMcp)
       const personalBase = totalCalls(personalMcp)
@@ -696,6 +776,7 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
     const firstRequest = await waitForPermission(run, askReject, "tavily.commit_search", asked)
     assert.equal(firstRequest.action, "tavily.commit_search")
     assert.deepEqual(firstRequest.resources, ["work:tavily_search"])
+    assertDisplayedPermissionInput(firstRequest, expectedCommitPermissionInput(searchAction, "work", planId), "commit reject permission")
     assert.equal(provider.attempts.length, 0, "no dispatch while the first ask is pending")
     assert.deepEqual(provider.effects, [])
     assert.deepEqual(provider.state, createTavilyFixtureState())
@@ -713,6 +794,7 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
     const secondRequest = await waitForPermission(run, askApprove, "tavily.commit_search", asked)
     assert.equal(secondRequest.action, "tavily.commit_search")
     assert.deepEqual(secondRequest.resources, ["work:tavily_search"])
+    assertDisplayedPermissionInput(secondRequest, expectedCommitPermissionInput(searchAction, "work", planId), "commit approval permission")
     assert.notEqual(secondRequest.id, firstRequest.id, "approval requires a fresh decision")
     assert.equal(provider.attempts.length, 0, "no dispatch while the approval ask is pending")
     assert.deepEqual(provider.effects, [])
@@ -743,6 +825,7 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
     const replayRequest = await waitForPermission(run, replayAsk, "tavily.commit_search", asked)
     assert.equal(replayRequest.action, "tavily.commit_search")
     assert.deepEqual(replayRequest.resources, ["work:tavily_search"])
+    assertDisplayedPermissionInput(replayRequest, expectedReplayPermissionInput("work", planId), "commit replay permission")
     assert.notEqual(replayRequest.id, secondRequest.id, "replay requires a fresh decision")
     assert.equal(provider.attempts.length, 1, "no dispatch while the replay ask is pending")
     assert.equal(provider.effects.length, 1)
@@ -823,6 +906,7 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
     ] as const
     for (const entry of ambiguousCases) {
       provider.reset()
+      const action = manifest.actions.find((candidate) => candidate.id === entry.actionId)!
       const ceiling = EXPECTED_CEILINGS[entry.actionId]!
       const actualCredits = creditsOf(entry.commit)
       assert.ok(actualCredits < ceiling, `${entry.commit} ceiling exceeds its simulated charge`)
@@ -831,8 +915,8 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
         account: "work",
         ...TAVILY_PLAN_INPUTS[entry.plan],
       })) as Record<string, unknown>
+      const ambiguousPlanId = assertCompletePreview(ambiguousPreview, action, "work")
       assert.equal((ambiguousPreview["cost"] as Record<string, unknown>)["limit"], ceiling)
-      const ambiguousPlanId = ambiguousPreview["planId"] as string
       const ambiguousExpected = fixture.expectedEffects[entry.commit]!
       const ambiguousInput = (ambiguousExpected.state.after as Record<string, unknown>)["input"] as Readonly<Record<string, unknown>>
       const workCallsBefore = totalCalls(workMcp)
@@ -881,7 +965,7 @@ test("the packed host proves explicit decline, actual approval, replay, opt-in b
         query: "Another budget search",
         search_depth: "basic",
       })) as Record<string, unknown>
-      const secondPlanId = secondPreview["planId"] as string
+      const secondPlanId = assertCompletePreview(secondPreview, searchAction, "work", expectedSecondSearchPreviewBody("work"))
       const secondRefused = await refusalCodeOf(() => ambiguousCaller.call("commit_search", { planId: secondPlanId }))
       assert.equal(secondRefused, "BUDGET_EXCEEDED", `${entry.commit} full reservation refuses a second job`)
       assert.equal(provider.attempts.length, 1)
@@ -940,6 +1024,7 @@ test("the packed host asks for every raw MCP route on both profiles under ask-ch
         assert.equal(request.action, rawId, `${alias} ${tool} exact raw action`)
         assert.deepEqual(request.resources, ["*"], `${alias} ${tool} exact permission resources`)
         assert.equal(request.metadata?.["required"], true, `${alias} ${tool} requires a fresh answer`)
+        assertDisplayedPermissionInput(request, RAW_PERMISSION_INPUTS[tool]!, `${alias} ${tool} reject permission`)
         assert.equal(provider.attempts.length, 0, `${alias} ${tool} no dispatch while reject ask is pending`)
         assert.deepEqual(provider.effects, [])
         assert.deepEqual(provider.state, createTavilyFixtureState())
@@ -960,6 +1045,7 @@ test("the packed host asks for every raw MCP route on both profiles under ask-ch
         assert.equal(approveRequest.action, rawId, `${alias} ${tool} exact approval action`)
         assert.deepEqual(approveRequest.resources, ["*"], `${alias} ${tool} exact approval resources`)
         assert.equal(approveRequest.metadata?.["required"], true, `${alias} ${tool} approval requires a fresh answer`)
+        assertDisplayedPermissionInput(approveRequest, RAW_PERMISSION_INPUTS[tool]!, `${alias} ${tool} approve permission`)
         assert.notEqual(approveRequest.id, request.id, `${alias} ${tool} approval requires a new decision`)
         assert.equal(provider.attempts.length, 0, `${alias} ${tool} no dispatch while approve ask is pending`)
         assert.deepEqual(provider.effects, [])
@@ -988,6 +1074,7 @@ test("the packed host asks for every raw MCP route on both profiles under ask-ch
         assert.equal(secondRequest.action, rawId, `${alias} ${tool} exact fresh action`)
         assert.deepEqual(secondRequest.resources, ["*"], `${alias} ${tool} exact fresh resources`)
         assert.equal(secondRequest.metadata?.["required"], true, `${alias} ${tool} asks freshly again`)
+        assertDisplayedPermissionInput(secondRequest, RAW_PERMISSION_INPUTS[tool]!, `${alias} ${tool} fresh permission`)
         assert.notEqual(secondRequest.id, approveRequest.id, `${alias} ${tool} fresh decision after approval`)
         assert.equal(provider.attempts.length, 1, `${alias} ${tool} no dispatch while fresh ask is pending`)
         assert.equal(provider.effects.length, 1)
@@ -1031,12 +1118,14 @@ test("the packed host scopes fresh commit permission decisions to all five actio
         assert.deepEqual(provider.state, createTavilyFixtureState())
 
         const asked = new Set<string>()
+        const expectedPermissionInput = expectedCommitPermissionInput(action, alias, planId)
         const askSession = await newSession(run, [])
         const committing = rpc(run, action.commit, { planId }, askSession)
         const request = await waitForPermission(run, askSession, commitAction, asked)
         assert.equal(request.action, commitAction, `${action.id} ${alias} exact commit action`)
         assert.deepEqual(request.resources, [`${alias}:${tool}`], `${action.id} ${alias} exact commit resources`)
         assert.equal(request.metadata?.["required"], true, `${action.id} ${alias} requires a fresh answer`)
+        assertDisplayedPermissionInput(request, expectedPermissionInput, `${action.id} ${alias} commit permission`)
         assert.equal(provider.attempts.length, 0, `${action.id} ${alias} no dispatch before approval`)
         assert.deepEqual(provider.effects, [])
         assert.deepEqual(provider.state, createTavilyFixtureState())
@@ -1067,6 +1156,7 @@ test("the packed host scopes fresh commit permission decisions to all five actio
         assert.equal(replayRequest.action, commitAction, `${action.id} ${alias} exact replay action`)
         assert.deepEqual(replayRequest.resources, [`${alias}:${tool}`], `${action.id} ${alias} exact replay resources`)
         assert.equal(replayRequest.metadata?.["required"], true, `${action.id} ${alias} replay requires a fresh answer`)
+        assertDisplayedPermissionInput(replayRequest, expectedReplayPermissionInput(alias, planId), `${action.id} ${alias} replay permission`)
         assert.notEqual(replayRequest.id, request.id, `${action.id} ${alias} replay requests a new decision`)
         assert.equal(provider.attempts.length, 1, `${action.id} ${alias} no dispatch while replay ask is pending`)
         assert.equal(provider.effects.length, 1)
@@ -1087,4 +1177,94 @@ test("the packed host scopes fresh commit permission decisions to all five actio
   } finally {
     await host.close()
   }
+})
+
+test("negative controls reject pre-status provider work, wrong permission display and incomplete follow-up previews", () => {
+  const initial = createTavilyFixtureState()
+  const snapshot = (overrides: Readonly<Record<string, unknown>>): Pick<TavilyFixtureProvider, "attempts" | "effects" | "state"> =>
+    ({ attempts: [], effects: [], state: createTavilyFixtureState(), ...overrides }) as unknown as Pick<TavilyFixtureProvider, "attempts" | "effects" | "state">
+  assert.doesNotThrow(() => assertProviderUntouched(snapshot({}), initial, "control"))
+  const paidAttempt = {
+    server: "tavily-work",
+    account: "work",
+    tool: "tavily_search",
+    arguments: TAVILY_RAW_ARGUMENTS["tavily_search"],
+    ok: true,
+  }
+  assert.throws(
+    () => assertProviderUntouched(snapshot({ attempts: [paidAttempt] }), initial, "control"),
+    /no provider attempt/,
+  )
+  const paidEffect = {
+    operation: "tavily_search",
+    account: "work",
+    target: "Fixture raw search query",
+    detail: { tool: "tavily_search", credits: 1 },
+  }
+  assert.throws(
+    () => assertProviderUntouched(snapshot({ effects: [paidEffect] }), initial, "control"),
+    /no provider effect/,
+  )
+  const paidState = {
+    accounts: {
+      work: {
+        ledger: [expectedLedgerEntry("work", "tavily_search", "Fixture raw search query", TAVILY_RAW_ARGUMENTS["tavily_search"], 1)],
+      },
+      personal: { ledger: [] },
+    },
+  }
+  assert.throws(
+    () => assertProviderUntouched(snapshot({ state: paidState }), initial, "control"),
+    /full provider state unchanged/,
+  )
+
+  const searchAction = manifest.actions.find((action) => action.id === "tavily.search")!
+  const rawInput = RAW_PERMISSION_INPUTS["tavily_search"]!
+  assert.doesNotThrow(() => assertDisplayedPermissionInput({ metadata: { input: rawInput } }, rawInput, "control"))
+  assert.throws(
+    () => assertDisplayedPermissionInput({ metadata: { input: { ...rawInput, query: "Wrong displayed query" } } }, rawInput, "control"),
+    /displayed permission input/,
+  )
+  const commitInput = expectedCommitPermissionInput(searchAction, "work", "plan_control")
+  assert.throws(
+    () => assertDisplayedPermissionInput({ metadata: { input: { ...commitInput, account: "personal" } } }, commitInput, "control"),
+    /displayed permission input/,
+  )
+  assert.throws(
+    () => assertDisplayedPermissionInput({ metadata: { required: true } }, commitInput, "control"),
+    /displayed permission input/,
+  )
+
+  const expectedPreview = expectedPreviewBody(searchAction, "work")
+  const previewControl: Record<string, unknown> = { planId: "plan_preview_control", ...structuredClone(expectedPreview) }
+  assert.equal(assertCompletePreview(previewControl, searchAction, "work"), "plan_preview_control")
+  assert.throws(
+    () => assertCompletePreview({ ...previewControl, trust: "trusted" }, searchAction, "work"),
+    /complete preview response/,
+  )
+  assert.throws(
+    () => assertCompletePreview({ ...previewControl, reaches: [] }, searchAction, "work"),
+    /complete preview response/,
+  )
+  const expectedFollowUp = expectedSecondSearchPreviewBody("work")
+  const followUpControl: Record<string, unknown> = { planId: "plan_follow_up_control", ...structuredClone(expectedFollowUp) }
+  assert.equal(assertCompletePreview(followUpControl, searchAction, "work", expectedFollowUp), "plan_follow_up_control")
+  assert.throws(
+    () => assertCompletePreview({ ...followUpControl, trust: "trusted" }, searchAction, "work", expectedFollowUp),
+    /complete preview response/,
+  )
+  assert.throws(
+    () =>
+      assertCompletePreview(
+        { ...followUpControl, output: { ...(followUpControl.output as Record<string, unknown>), trust: "trusted" } },
+        searchAction,
+        "work",
+        expectedFollowUp,
+      ),
+    /complete preview response/,
+  )
+  assert.throws(
+    () => assertCompletePreview({ ...followUpControl, reaches: [] }, searchAction, "work", expectedFollowUp),
+    /complete preview response/,
+  )
 })
