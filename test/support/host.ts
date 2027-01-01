@@ -4,6 +4,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { Plugin } from "@opencode/plugin"
+import { Context, Effect } from "effect"
+import { Service as ToolService } from "@opencode/core/tool"
+import { Service as McpToolService } from "@opencode/core/tool/mcp"
+import { LocationServiceMap } from "@opencode/core/location-service-map"
 
 const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url))
 const ENTRY = join(REPOSITORY, "dist", "index.js")
@@ -37,6 +41,18 @@ interface EmbeddedHost {
   close(): Promise<void>
 }
 
+/** One permission request the real host recorded for a session. */
+interface PermissionRequestView {
+  readonly id: string
+  readonly sessionID: string
+  readonly action: string
+  readonly resources: readonly string[]
+  readonly metadata?: Readonly<Record<string, unknown>>
+}
+
+/** What invoking one registered tool answered: its output or the host's refusal message. */
+type ToolCallOutcome = { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly message: string }
+
 /** One activated host, with what the plugin registered. */
 interface HostRun {
   readonly host: EmbeddedHost
@@ -47,7 +63,21 @@ interface HostRun {
   readonly sessionID: string
   readonly pluginID: string
   readonly servers: readonly RecordedServer[]
+  /** Registered tools after the MCP flush, including the plugin's own tools and each connected server's tools. */
+  listTools(): Promise<readonly { readonly id: string; readonly name: string; readonly description: string }[]>
+  /** Invoke one registered tool through the real host's Tool service with a session's permission context. */
+  callTool(id: string, input: unknown, options: { readonly sessionID: string; readonly agent?: string; readonly callID?: string }): Promise<ToolCallOutcome>
+  /** Permission requests the real host is holding for one session. */
+  permissionRequests(sessionID: string): Promise<readonly PermissionRequestView[]>
+  /** Reply to one held permission request as the person would. */
+  replyPermission(sessionID: string, requestID: string, decision: "once" | "reject"): Promise<void>
   close(): Promise<void>
+}
+
+/** Options for the host test helper: an optional packed entry and an optional loopback rewrite of the plugin's MCP server config. */
+interface HostOptions {
+  readonly pluginEntry?: string
+  readonly rewriteServer?: (name: string, config: Readonly<Record<string, unknown>>) => Record<string, unknown>
 }
 
 /** The plugin options a person's `opencode.json` gives; the embedded host reads no config file, so the test injects them. */
@@ -76,7 +106,12 @@ function restoreEnvironment(saved: Record<string, string | undefined>): void {
 }
 
 /** Wrap the plugin so the test sees the MCP configs and the options a real install would give it. */
-function withTestContext(plugin: PluginDefinition, servers: RecordedServer[], options: Readonly<Record<string, unknown>>): PluginDefinition {
+function withTestContext(
+  plugin: PluginDefinition,
+  servers: RecordedServer[],
+  options: Readonly<Record<string, unknown>>,
+  rewriteServer?: HostOptions["rewriteServer"],
+): PluginDefinition {
   return {
     id: plugin.id,
     setup(context) {
@@ -98,9 +133,10 @@ function withTestContext(plugin: PluginDefinition, servers: RecordedServer[], op
                       get(editorTarget, editorField) {
                         if (editorField === "set") {
                           return (name: string, config: Record<string, unknown>) => {
-                            servers.push({ name, config })
+                            const applied = rewriteServer === undefined ? config : rewriteServer(name, config)
+                            servers.push({ name, config: applied })
                             const set = editorTarget.set as (name: string, config: unknown) => void
-                            set(name, config)
+                            set(name, applied)
                           }
                         }
                         const value = Reflect.get(editorTarget, editorField)
@@ -124,8 +160,8 @@ function withTestContext(plugin: PluginDefinition, servers: RecordedServer[], op
 async function waitForActive(host: EmbeddedHost, directory: string, pluginID: string): Promise<void> {
   const deadline = Date.now() + ACTIVATION_TIMEOUT_MS
   for (;;) {
-    const list = await host.plugin.list({ location: { directory } }).catch(() => undefined)
-    const found = list?.data.find((entry: { id?: string; state?: { status?: string; error?: string } }) => String(entry.id) === pluginID)
+    const list = await host.plugin.list({ location: { directory } })
+    const found = list.data.find((entry: { id?: string; state?: { status?: string; error?: string } }) => String(entry.id) === pluginID)
     if (found?.state?.status === "failed") throw new Error(`the plugin failed to set up: ${String(found.state.error)}`)
     if (found?.state?.status === "active") return
     if (Date.now() >= deadline) throw new Error(`the plugin did not become active within ${ACTIVATION_TIMEOUT_MS} ms`)
@@ -141,9 +177,10 @@ async function waitForActive(host: EmbeddedHost, directory: string, pluginID: st
  * loaded, so no ambient skill or plugin config leaks in. A missing `dist/index.js` throws: the host tests run after
  * `npm run bundle` and must fail, never skip, without it.
  */
-export async function activate(options: Readonly<Record<string, unknown>> = OPTIONS): Promise<HostRun> {
-  if (!existsSync(ENTRY)) throw new Error("dist/index.js is missing: run `npm run bundle` before the host test")
-  const module = (await import(pathToFileURL(ENTRY).href)) as { default?: PluginDefinition }
+export async function activate(options: Readonly<Record<string, unknown>> = OPTIONS, hostOptions: HostOptions = {}): Promise<HostRun> {
+  const entry = hostOptions.pluginEntry ?? ENTRY
+  if (!existsSync(entry)) throw new Error("dist/index.js is missing: run `npm run bundle` before the host test")
+  const module = (await import(pathToFileURL(entry).href)) as { default?: PluginDefinition }
   const plugin = module.default
   if (plugin === undefined || typeof plugin.id !== "string" || typeof plugin.setup !== "function") {
     throw new Error("dist/index.js does not export a Plugin.define({ id, setup }) value")
@@ -152,33 +189,104 @@ export async function activate(options: Readonly<Record<string, unknown>> = OPTI
   const project = mkdtempSync(join(tmpdir(), "tavily-host-"))
   const saved = isolateEnvironment(project)
   let host: EmbeddedHost | undefined
+  let runtime: { runPromise<A>(effect: Effect.Effect<A, unknown, never>): Promise<A> } | undefined
   try {
-    const { OpenCode } = await import("@opencode/sdk")
+    const sdkHostModule = new URL("../../node_modules/@opencode/sdk/dist/chunks/logging-j6zh4ymw.js", import.meta.url)
+    const { createWithHost3 } = (await import(sdkHostModule.href)) as {
+      createWithHost3(options: Record<string, unknown>): Promise<{
+        host: { readonly runtime: { runPromise<A>(effect: Effect.Effect<A, unknown, never>): Promise<A> }; close(): Promise<void> }
+        sdk: EmbeddedHost & {
+          readonly permission: {
+            readonly request: { list(input: { readonly location?: { readonly directory?: string } }): Promise<{ readonly data: readonly PermissionRequestView[] }> }
+            reply(input: { readonly sessionID: string; readonly requestID: string; readonly decision: "once" | "reject" }): Promise<void>
+          }
+        }
+      }>
+    }
     const servers: RecordedServer[] = []
-    const created = await OpenCode.create({
-      plugins: [withTestContext(plugin, servers, options)],
+    const created = await createWithHost3({
+      plugins: [withTestContext(plugin, servers, options, hostOptions.rewriteServer)],
       config: { directory: project },
       app: { name: "opencode", version: "2.6.7" },
       log: { level: "error", emit: () => undefined },
     })
-    host = created
-    const session = await created.sessions.create({ location: { directory: project }, agent: "build", permissions: [] })
-    // A prompt is what makes the SDK acquire the location's plugin instance. The turn needs no model, but its failure
-    // can take tens of seconds, so it is bounded before the activation poll.
-    await Promise.race([
-      created.sessions.prompt({ sessionID: session.id, text: "activate the tavily plugin", delivery: "queue" }).catch(() => undefined),
-      new Promise((resolve) => setTimeout(resolve, 90_000)),
-    ])
-    await waitForActive(created, project, plugin.id)
+    host = created.sdk
+    runtime = created.host.runtime
+    const activeRuntime = runtime
+    const activeHost = created.sdk
+    const session = await host.sessions.create({ location: { directory: project }, agent: "build", permissions: [] })
+    // OpenCode 2.6.7 SDK: permission and form lists read instance services and acquire the Session's instance, so this
+    // model-free read activates the plugin and reports configuration or setup failure instead of queuing a model turn.
+    await activeHost.permission.request.list({ location: { directory: project } })
+    await waitForActive(host, project, plugin.id)
 
+    let callSerial = 0
+    const withLocation = async <A>(fn: (context: Context.Context<any>) => Effect.Effect<A, unknown, never>): Promise<A> =>
+      activeRuntime.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const locations = yield* LocationServiceMap.Service
+            const context = yield* locations.contextEffect({ directory: project as never })
+            return yield* Effect.provideContext(fn(context as unknown as Context.Context<any>), context)
+          }) as Effect.Effect<A, unknown, never>,
+        ) as Effect.Effect<A, unknown, never>,
+      )
+    const flushMcp = (context: Context.Context<any>) => {
+      const mcpTool = Context.get(context as Context.Context<any>, McpToolService as never) as unknown as { readonly flush: Effect.Effect<void, unknown, never> }
+      return mcpTool.flush
+    }
     let closed = false
     return {
-      host: created,
+      host,
       repository: REPOSITORY,
       directory: project,
       sessionID: session.id,
       pluginID: plugin.id,
       servers,
+      listTools() {
+        return withLocation((context) =>
+          Effect.gen(function* () {
+            yield* flushMcp(context)
+            const tools = Context.get(context as Context.Context<any>, ToolService as never) as unknown as { list(): Effect.Effect<readonly Record<string, unknown>[], unknown, never> }
+            const listed = yield* tools.list()
+            return listed.map((tool) => ({ id: String(tool["id"]), name: String(tool["name"]), description: String(tool["description"] ?? "") }))
+          }) as unknown as Effect.Effect<readonly { readonly id: string; readonly name: string; readonly description: string }[], unknown, never>,
+        )
+      },
+      callTool(id, input, callOptions) {
+        return withLocation((context) =>
+          Effect.gen(function* () {
+            yield* flushMcp(context)
+            const tools = Context.get(context as Context.Context<any>, ToolService as never) as unknown as { list(): Effect.Effect<readonly Record<string, unknown>[], unknown, never> }
+            const listed = yield* tools.list()
+            const tool = listed.find((entry) => entry["id"] === id)
+            if (tool === undefined) return { ok: false as const, message: `no registered tool ${id}` }
+            const execute = tool["execute"] as (value: unknown, call: unknown) => Effect.Effect<{ output?: unknown }, unknown, never>
+            const callID = callOptions.callID ?? `call_host_${++callSerial}`
+            const callContext = {
+              sessionID: callOptions.sessionID,
+              agent: callOptions.agent ?? "build",
+              messageID: "msg_host_test",
+              id: callID,
+              codemode: false,
+              progress: () => Effect.void,
+              cancel: Effect.never,
+              tool: { call: () => Effect.die(new Error("nested tool calls are not used by this test host")) },
+            }
+            return yield* Effect.matchEffect(execute(input, callContext), {
+              onSuccess: (result) => Effect.succeed({ ok: true as const, output: result?.output }),
+              onFailure: (error) => Effect.succeed({ ok: false as const, message: error instanceof Error ? error.message : String(error) }),
+            })
+          }) as unknown as Effect.Effect<ToolCallOutcome, unknown, never>,
+        )
+      },
+      async permissionRequests(sessionID) {
+        const answer = await activeHost.permission.request.list({ location: { directory: project } })
+        return answer.data.filter((request) => request.sessionID === sessionID)
+      },
+      async replyPermission(sessionID, requestID, decision) {
+        await activeHost.permission.reply({ sessionID, requestID, decision })
+      },
       async close() {
         if (closed) return
         closed = true

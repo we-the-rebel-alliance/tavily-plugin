@@ -45,8 +45,29 @@ and `commit_*` pair on plain OpenCode through the contract's permission rules: a
 freshly under `ask-changes` with `metadata: { required: true, input }` and no saved answer, denied under `read-only`,
 with an explicit user rule or manifest `effect: "deny"` always applying. Every paid action previews its Tavily credits
 before commit. Because `all` forces no prompt, show the preview and get the
-person's agreement before committing. The plugin sets no local limit and cannot read the balance; it shows the exact
-numeric `maxCredits` bound before the person decides.
+person's agreement before committing. The plugin sets no default local spending cap and cannot read the account
+balance, so it cannot refuse a call against Tavily's actual account balance before dispatch; the person's budget is
+Tavily's plan, and the plugin shows the exact numeric `maxCredits` bound before the person decides. A caller or host
+that chooses to enforce a budget can import the opt-in caller-side guard `createCreditBudgetedCaller` from
+`@we-the-rebel-alliance/tavily-plugin/budget` and configure its own `limitCredits`; there is no default cap. The guard
+records actual plan answers returned through it, compares the previewed numeric credit ceiling with its remaining
+simulated credits at the dispatch boundary before calling commit, and reconciles provider-reported credits after
+completion. It accepts only the manifest's exact supported read, plan and commit route names, so prefixed names, direct
+raw routes, an undeclared plan-like name and unknown methods are refused while the restriction is active. A commit
+input must be exactly `{ planId }` with no extra fields, the recorded preview's commit method must match the called
+commit method, and dispatch receives a fresh frozen `{ planId }` built from the single validated id so later mutation
+of the caller's original object cannot switch plans after the budget check. It fails closed when the
+previewed `cost` has no verifiable numeric credit ceiling, including an unknown price without a numeric credit limit or
+a cost in another unit; a known credit limit with an unknown USD price remains enforceable in credits. An overspend is
+kept as a negative remaining balance until later settlements reconcile it. No thrown failure refunds the reserved
+ceiling: the public call surface exposes no authoritative locally produced pre-dispatch proof, so message prefixes,
+untyped refusal codes, provider-shaped errors and even an explicit local decline retain the reservation conservatively.
+Remaining simulated credits are local caller accounting for a test or host policy and are never the real Tavily account
+balance. If a host execution authority is active with an exact USD cost ceiling (`maxCostUsdMicros`), an unknown-price
+credit plan fails closed before dispatch because the repository has no verified USD price per credit. A newly advertised raw tool outside the
+five reviewed rows has no bounded route: it prompts freshly under `ask-changes`, is denied under `read-only`, and
+follows user rules under `all`. Declared input limits (`max_results`, `limit`, URL count and research file count) are
+schema bounds, not spending budgets, and are refused with `INPUT_INVALID` before any provider request when exceeded.
 
 The preview writes nothing, calls neither Tavily nor its MCP server, and answers the exact call, the account it bills,
 what changes and a structured `cost` object: `kind: "provider-credits"`, `unit: "credits"`, a numeric `maxCredits`

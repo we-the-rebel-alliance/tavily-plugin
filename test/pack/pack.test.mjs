@@ -22,6 +22,7 @@ const REQUIRED = [
   "LICENSE",
   "NOTICE",
   "dist/index.js",
+  "dist/budget.js",
   "skills/tavily/SKILL.md",
   "skills/tavily-research/SKILL.md",
   "assets/icon.svg",
@@ -101,12 +102,14 @@ test("the packed server entry imports as a Plugin.define value, without running 
         `const plugin = mod.default`,
         `if (typeof plugin !== "object" || plugin === null) throw new Error("the server entry exports no plugin object")`,
         `if (typeof plugin.id !== "string" || typeof plugin.setup !== "function") throw new Error("the plugin has no id and setup")`,
-        `console.log(JSON.stringify({ id: plugin.id, keys: Object.keys(plugin).sort() }))`,
+        `const budget = await import(${JSON.stringify(`${PACKAGE}/budget`)})`,
+        `if (typeof budget.createCreditBudgetedCaller !== "function") throw new Error("the budget entry exports no caller-side budget guard")`,
+        `console.log(JSON.stringify({ id: plugin.id, keys: Object.keys(plugin).sort(), budget: Object.keys(budget).sort() }))`,
         "",
       ].join("\n"),
     )
     const answer = JSON.parse(execFileSync("node", ["main.mjs"], { cwd: project, encoding: "utf8" }))
-    assert.deepEqual(answer, { id: "tavily", keys: ["id", "setup"] })
+    assert.deepEqual(answer, { id: "tavily", keys: ["id", "setup"], budget: ["createCreditBudgetedCaller"] })
   } finally {
     rmSync(destination, { recursive: true, force: true })
   }

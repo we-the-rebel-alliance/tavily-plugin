@@ -16,7 +16,10 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 
 rmSync(dist, { recursive: true, force: true })
 await build({
-  entryPoints: [{ in: join(root, "src", "index.ts"), out: "index" }],
+  entryPoints: [
+    { in: join(root, "src", "index.ts"), out: "index" },
+    { in: join(root, "src", "budget.ts"), out: "budget" },
+  ],
   outdir: dist,
   bundle: true,
   format: "esm",
@@ -29,4 +32,4 @@ await build({
   banner: { js: `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\n// ${pkg.name} ${pkg.version}. Built by scripts/build.mjs; do not edit.` },
 })
 
-console.log(`built ${pkg.name} ${pkg.version} into dist/index.js`)
+console.log(`built ${pkg.name} ${pkg.version} into dist/index.js and dist/budget.js`)
