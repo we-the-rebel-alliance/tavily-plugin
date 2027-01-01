@@ -10,13 +10,18 @@
  * the host tests cover separately.
  */
 import assert from "node:assert/strict"
+import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import {
   isTrustedSyntheticFixture,
   syntheticProviderFixture,
   type SyntheticEffectInput,
   type SyntheticExpectedEffect,
   type SyntheticProviderContext,
+  type SyntheticProviderFixture,
   type SyntheticProviderFixtureSpec,
 } from "@we-the-rebel-alliance/plugin-contract/conformance"
 import { manifest } from "../../src/manifest.ts"
@@ -32,6 +37,12 @@ import {
   type TavilyFixtureOptions,
   type TavilyMcpStatus,
 } from "./synthetic-fixture.ts"
+
+const freezeStruct = <T>(value: T): T => {
+  if (typeof value !== "object" || value === null) return value
+  for (const child of Object.values(value as Record<string, unknown>)) freezeStruct(child)
+  return Object.freeze(value) as T
+}
 
 const TOOL_OF_ACTION: Readonly<Record<string, string>> = {
   "tavily.search": "tavily_search",
@@ -330,16 +341,83 @@ test("the fixture is trusted, complete for all five commit and raw MCP cases, an
   assert.equal(simulatedCreditsOf("tavily_research", { input: "task", model: "mini" }), 12)
 })
 
+test("createFixture accepts a genuine separate contract graph factory and observes the actual trusted result callbacks", async () => {
+  const graph = await loadIsolatedContractGraph()
+  try {
+    const probe = graph.syntheticProviderFixture({ plugin: "tavily", accounts: [{ alias: "work" }] })
+    assert.equal(graph.isTrustedSyntheticFixture(probe), true)
+    assert.equal(isTrustedSyntheticFixture(probe), false, "the isolated graph has its own trust WeakMap")
+
+    const created = createFixture(graph.syntheticProviderFixture)
+    assert.equal(graph.isTrustedSyntheticFixture(created), true, "the matching foreign graph trusts its own result")
+    assert.equal(isTrustedSyntheticFixture(created), false, "the local graph does not fabricate trust for a foreign result")
+    const separate = createFixture()
+    assert.deepEqual(capturePublic(created), freezeStruct(capturePublic(separate)))
+
+    const observed = graph.syntheticFixtureSpec(created)
+    assert.ok(observed !== undefined, "the matching graph's private fixture spec is observable")
+    assert.equal(observed.plugin, "tavily")
+    assert.deepEqual(observed.accounts, separate.accounts)
+    assert.deepEqual(observed.state, separate.state)
+    assert.deepEqual(observed.inputs, separate.inputs)
+    assert.deepEqual(observed.expectedEffects, separate.expectedEffects)
+    assert.equal(observed.answerAsk, tavilyAnswerAsk)
+    assert.equal(observed.mcp?.call, callTavilyMcp)
+    const observedTools = observed.mcp?.tools ?? []
+    assert.deepEqual(
+      observedTools.map((tool) => tool.name).sort(),
+      Object.keys(TAVILY_RAW_ARGUMENTS).sort(),
+    )
+    for (const tool of observedTools) {
+      assert.equal(tool.mutating, true)
+      assert.deepEqual(tool.arguments, TAVILY_RAW_ARGUMENTS[tool.name as keyof typeof TAVILY_RAW_ARGUMENTS])
+    }
+    assert.equal(observed.answerAsk!({ action: "tavily.commit_search", resources: ["*"], probe: "refusal" }), "deny")
+    for (const probeKind of ["normal", "approval", "repeat", "uncertain"] as const) {
+      assert.equal(observed.answerAsk!({ action: "tavily.commit_search", resources: ["*"], probe: probeKind }), "approve")
+    }
+    const callbackState = structuredClone(created.state)
+    const effects: SyntheticEffectInput[] = []
+    const answer = await observed.mcp!.call!(
+      { server: "tavily-work", account: "work", tool: "tavily_search", arguments: TAVILY_RAW_ARGUMENTS["tavily_search"] },
+      {
+        state: callbackState,
+        account: "work",
+        credentials: { work: "synthetic-tavily-work", personal: "synthetic-tavily-personal" },
+        recordEffect: (effect) => void effects.push(effect),
+      },
+    )
+    assert.deepEqual(answer, expectedAnswer("tavily_search", TAVILY_RAW_ARGUMENTS["tavily_search"], 1))
+    assert.deepEqual(effects, [
+      { operation: "tavily_search", account: "work", target: "Fixture raw search query", detail: { tool: "tavily_search", credits: 1 } },
+    ])
+    assert.deepEqual(callbackState, {
+      accounts: {
+        work: { ledger: [created.expectedEffects["mcp:tavily_search"]!.state.after] },
+        personal: { ledger: [] },
+      },
+    })
+
+    const wrongControls: readonly (readonly [string, (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture, RegExp])[] = [
+      ["unconditional approval callback", (spec) => graph.syntheticProviderFixture({ ...spec, answerAsk: () => "approve" }), /private answerAsk callback/],
+      ["empty MCP tools", (spec) => graph.syntheticProviderFixture({ ...spec, mcp: { ...spec.mcp, tools: [] } }), /private mcp tools/],
+      ["missing MCP callback", (spec) => graph.syntheticProviderFixture({ ...spec, mcp: { tools: spec.mcp?.tools ?? [] } }), /private mcp call callback/],
+      [
+        "null MCP callback",
+        (spec) => graph.syntheticProviderFixture({ ...spec, mcp: { tools: spec.mcp?.tools ?? [], call: null as never } }),
+        /SYNTHETIC_FIXTURE_INVALID/,
+      ],
+    ]
+    for (const [label, wrong, pattern] of wrongControls) {
+      assert.throws(() => createFixture(wrong as never), pattern, label)
+    }
+  } finally {
+    graph.cleanup()
+  }
+})
+
 test("the fixture accepts an injected public factory and keeps newer-kit options and status opt-in", async () => {
   const separate = createFixture()
-  const capturePublic = (value: typeof separate) => ({
-    plugin: value.plugin,
-    accounts: structuredClone(value.accounts),
-    state: structuredClone(value.state),
-    inputs: structuredClone(value.inputs),
-    expectedEffects: structuredClone(value.expectedEffects),
-    ...(value.uncertain === undefined ? {} : { uncertain: structuredClone(value.uncertain) }),
-  })
   const freeze = <T>(value: T): T => {
     if (typeof value !== "object" || value === null) return value
     for (const child of Object.values(value as Record<string, unknown>)) freeze(child)
@@ -560,6 +638,79 @@ test("drives all five commit and raw MCP cases with exact responses, effects, co
   assert.deepEqual(provider.state, createTavilyFixtureState())
 })
 
+const stateWithSentinel = (): Record<string, unknown> => {
+  const state = createTavilyFixtureState()
+  const accounts = state["accounts"] as { readonly personal: { readonly ledger: unknown[] } }
+  accounts.personal.ledger.push({
+    id: "personal_sentinel",
+    account: "personal",
+    operation: "personal.sentinel",
+    target: "personal-sentinel",
+    input: {},
+    credits: 0,
+  })
+  return state
+}
+
+const assertRefusedUnchanged = (result: AttemptResult, snapshot: Record<string, unknown>, pattern?: RegExp): void => {
+  assert.equal(result.ok, false)
+  if (pattern !== undefined) assert.match(result.error ?? "", pattern)
+  assert.equal(result.attempts, 1)
+  assert.equal(result.trace.length, 1)
+  assert.equal(result.trace[0]?.ok, false)
+  assert.deepEqual(result.effects, [])
+  assert.deepEqual(result.state, snapshot)
+}
+
+const capturePublic = (value: SyntheticProviderFixture) => ({
+  plugin: value.plugin,
+  accounts: structuredClone(value.accounts),
+  state: structuredClone(value.state),
+  inputs: structuredClone(value.inputs),
+  expectedEffects: structuredClone(value.expectedEffects),
+  ...(value.uncertain === undefined ? {} : { uncertain: structuredClone(value.uncertain) }),
+})
+
+interface IsolatedContractGraph {
+  readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
+  readonly isTrustedSyntheticFixture: (value: unknown) => boolean
+  readonly syntheticFixtureSpec: (value: unknown) => SyntheticProviderFixtureSpec | undefined
+  readonly cleanup: () => void
+}
+
+/** Load an isolated copy of the pinned contract package with a test-only export of its private spec accessor. */
+async function loadIsolatedContractGraph(): Promise<IsolatedContractGraph> {
+  const source = fileURLToPath(new URL("../../node_modules/@we-the-rebel-alliance/plugin-contract", import.meta.url))
+  const originalChunk = join(source, "dist", "chunks", "chunk-QVJLQOP7.js")
+  const originalSource = readFileSync(originalChunk, "utf8")
+  const root = mkdtempSync(join(tmpdir(), "tavily-contract-graph-"))
+  try {
+    cpSync(join(source, "dist"), join(root, "dist"), { recursive: true })
+    cpSync(join(source, "package.json"), join(root, "package.json"))
+    const chunkPath = join(root, "dist", "chunks", "chunk-QVJLQOP7.js")
+    appendFileSync(chunkPath, "\nexport { syntheticFixtureSpec };\n")
+    const conformance = (await import(pathToFileURL(join(root, "dist", "conformance.js")).href)) as {
+      readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
+      readonly isTrustedSyntheticFixture: (value: unknown) => boolean
+    }
+    const chunk = (await import(pathToFileURL(chunkPath).href)) as {
+      readonly syntheticFixtureSpec: (value: unknown) => SyntheticProviderFixtureSpec | undefined
+    }
+    if (typeof chunk.syntheticFixtureSpec !== "function") throw new Error("the isolated contract copy did not expose its private fixture spec")
+    return {
+      syntheticProviderFixture: conformance.syntheticProviderFixture,
+      isTrustedSyntheticFixture: conformance.isTrustedSyntheticFixture,
+      syntheticFixtureSpec: chunk.syntheticFixtureSpec,
+      cleanup: () => rmSync(root, { recursive: true, force: true }),
+    }
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true })
+    throw error
+  } finally {
+    assert.equal(readFileSync(originalChunk, "utf8"), originalSource, "the pinned contract package source stays untouched")
+  }
+}
+
 test("records exact ordered boundary attempts before validation through refused-success-refused with null fields", async () => {
   const state = createTavilyFixtureState()
   const before = structuredClone(state)
@@ -649,6 +800,8 @@ test("records exact ordered boundary attempts before validation through refused-
   const extraAttempt = provider.attempts.at(-1) as unknown as Record<string, unknown>
   assert.equal(extraAttempt["unexpected"], null)
   assert.equal(extraAttempt["ok"], false)
+  assert.equal(provider.effects.length, 1)
+  assert.deepEqual(provider.state, afterSuccess)
 })
 
 test("preserves caller values without mutating them, and derives the target from the actual arguments", async () => {
@@ -675,60 +828,67 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
     ...(Object.keys(TAVILY_RAW_ARGUMENTS) as (keyof typeof TAVILY_RAW_ARGUMENTS)[]).map((tool) => ({ tool, args: TAVILY_RAW_ARGUMENTS[tool] })),
   ]
   for (const entry of cases) {
-    const state = createTavilyFixtureState()
-    const snapshot = structuredClone(state)
-    const extra = await attempt(entry.tool, { ...entry.args, __undeclared_argument: "sentinel" }, { state })
-    assert.equal(extra.ok, false, `${entry.tool} extra argument`)
-    assert.match(extra.error ?? "", /not a declared argument|invalid .* fixture request/i)
-    assert.equal(extra.attempts, 1)
-    assert.deepEqual(extra.effects, [])
-    assert.deepEqual(state, snapshot)
+    const extraState = stateWithSentinel()
+    const extraSnapshot = structuredClone(extraState)
+    const extra = await attempt(entry.tool, { ...entry.args, __undeclared_argument: "sentinel" }, { state: extraState })
+    assertRefusedUnchanged(extra, extraSnapshot, /not a declared argument|invalid .* fixture request/i)
+    assert.deepEqual(extra.trace[0]?.arguments, { ...entry.args, __undeclared_argument: "sentinel" })
 
+    const wrongServerState = stateWithSentinel()
+    const wrongServerSnapshot = structuredClone(wrongServerState)
     const wrongServer = await attempt(entry.tool, entry.args, {
-      state: createTavilyFixtureState(),
+      state: wrongServerState,
       account: "work",
       server: "tavily-personal",
     })
-    assert.equal(wrongServer.ok, false)
-    assert.match(wrongServer.error ?? "", /server tavily-personal does not match account work/i)
-    assert.equal(wrongServer.attempts, 1)
-    assert.deepEqual(wrongServer.effects, [])
+    assertRefusedUnchanged(wrongServer, wrongServerSnapshot, /server tavily-personal does not match account work/i)
+    assert.equal(wrongServer.trace[0]?.server, "tavily-personal")
+    assert.deepEqual(wrongServer.trace[0]?.arguments, entry.args)
 
+    const wrongPairState = stateWithSentinel()
+    const wrongPairSnapshot = structuredClone(wrongPairState)
     const wrongPair = await attempt(entry.tool, entry.args, {
-      state: createTavilyFixtureState(),
+      state: wrongPairState,
       account: "work",
       callAccount: "personal",
       contextAccount: "work",
       server: "tavily-personal",
     })
-    assert.equal(wrongPair.ok, false)
-    assert.match(wrongPair.error ?? "", /does not match active account/i)
+    assertRefusedUnchanged(wrongPair, wrongPairSnapshot, /does not match active account/i)
+    assert.equal(wrongPair.trace[0]?.account, "personal")
+    assert.equal(wrongPair.trace[0]?.contextAccount, "work")
+    assert.deepEqual(wrongPair.trace[0]?.arguments, entry.args)
 
+    const unknownActiveState = stateWithSentinel()
+    const unknownActiveSnapshot = structuredClone(unknownActiveState)
     const unknownActive = await attempt(entry.tool, entry.args, {
-      state: createTavilyFixtureState(),
+      state: unknownActiveState,
       account: "work",
       callAccount: "work",
       contextAccount: "other",
       server: "tavily-work",
     })
-    assert.equal(unknownActive.ok, false)
-    assert.match(unknownActive.error ?? "", /unknown active fixture account/i)
+    assertRefusedUnchanged(unknownActive, unknownActiveSnapshot, /unknown active fixture account/i)
+    assert.equal(unknownActive.trace[0]?.contextAccount, "other")
+    assert.deepEqual(unknownActive.trace[0]?.arguments, entry.args)
 
+    const missingAccountState = stateWithSentinel()
+    const missingAccountSnapshot = structuredClone(missingAccountState)
     const missingAccount = await attempt(entry.tool, entry.args, {
-      state: createTavilyFixtureState(),
+      state: missingAccountState,
       account: "work",
       callAccount: undefined,
       contextAccount: undefined,
       server: "tavily-personal",
     })
-    assert.equal(missingAccount.ok, false)
-    assert.match(missingAccount.error ?? "", /names no account/i)
-    assert.equal(missingAccount.attempts, 1)
-    assert.deepEqual(missingAccount.effects, [])
+    assertRefusedUnchanged(missingAccount, missingAccountSnapshot, /names no account/i)
+    assert.equal(missingAccount.trace[0]?.account, undefined)
+    assert.equal(missingAccount.trace[0]?.contextAccount, undefined)
 
-    const unknownTool = await attempt("tavily_unknown", entry.args)
-    assert.equal(unknownTool.ok, false)
-    assert.match(unknownTool.error ?? "", /no tool tavily_unknown/i)
+    const unknownToolState = stateWithSentinel()
+    const unknownToolSnapshot = structuredClone(unknownToolState)
+    const unknownTool = await attempt("tavily_unknown", entry.args, { state: unknownToolState })
+    assertRefusedUnchanged(unknownTool, unknownToolSnapshot, /no tool tavily_unknown/i)
   }
 
   const badPayloads: readonly (readonly [keyof typeof TAVILY_RAW_ARGUMENTS, unknown, RegExp])[] = [
@@ -769,17 +929,14 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
     ["tavily_research", { input: "task", query: "extra" }, /not a declared argument/i],
   ]
   for (const [tool, args, pattern] of badPayloads) {
-    const state = createTavilyFixtureState()
+    const state = stateWithSentinel()
     const snapshot = structuredClone(state)
     const result = await attempt(tool, args, { state })
-    assert.equal(result.ok, false, `${tool} ${JSON.stringify(args)} was accepted`)
-    assert.match(result.error ?? "", pattern)
-    assert.equal(result.attempts, 1)
-    assert.deepEqual(result.effects, [])
-    assert.deepEqual(state, snapshot)
+    assertRefusedUnchanged(result, snapshot, pattern)
   }
 
-  const malformedState = createTavilyFixtureState()
+  const malformedState = stateWithSentinel()
+  const malformedSnapshot = structuredClone(malformedState)
   const malformedEffects: SyntheticEffectInput[] = []
   for (const badCall of [
     { server: "tavily-work", account: "work", tool: "tavily_search", arguments: null },
@@ -798,7 +955,7 @@ test("rejects undeclared arguments, wrong aliases, foreign servers, malformed ca
     )
   }
   assert.deepEqual(malformedEffects, [])
-  assert.deepEqual(malformedState, createTavilyFixtureState())
+  assert.deepEqual(malformedState, malformedSnapshot)
 })
 
 test("negative controls fail on a wrong result, account, target, state, rejection, attempt count or permission answer", async () => {

@@ -15,6 +15,8 @@
  * registration harness and the real embedded SDK 2.6.7 host. Newer-kit fixture options and controlled MCP statuses are
  * accepted only when the caller supplies them, and are never used to widen permissions or supply authority.
  */
+import { createRequire } from "node:module"
+import { fileURLToPath } from "node:url"
 import {
   type SyntheticAsk,
   type SyntheticAskDecision,
@@ -656,8 +658,56 @@ function invalidFixture(what: string): never {
   throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${what}. Next step: pass the public syntheticProviderFixture factory without changing the spec.`)
 }
 
-function factoryProblems(result: SyntheticProviderFixture, expected: Record<string, unknown>): string[] {
-  if (!isTrustedSyntheticFixture(result)) return ["the factory returned an untrusted value"]
+const requireFromFixture = createRequire(import.meta.url)
+
+interface VerifiedFixture {
+  readonly trusted: boolean
+  readonly privateSpec?: unknown
+}
+
+/** Find the matching contract graph's own verifier from the factory's defining module frames. */
+function verifyWithMatchingGraph(factory: TavilyFactory, result: SyntheticProviderFixture): VerifiedFixture {
+  if (isTrustedSyntheticFixture(result)) return { trusted: true }
+  const paths: string[] = []
+  const addPaths = (stack: string): void => {
+    for (const match of stack.matchAll(/file:\/\/[^\s)]+/g)) {
+      const withoutLocation = match[0].replace(/:\d+(?::\d+)?$/, "")
+      try {
+        const path = fileURLToPath(withoutLocation)
+        if (!paths.includes(path)) paths.push(path)
+      } catch {
+        // Ignore a non-file stack entry.
+      }
+    }
+  }
+  try {
+    factory({ plugin: "" } as unknown as TavilyFixtureSpec)
+  } catch (error) {
+    if (error instanceof Error && typeof error.stack === "string") addPaths(error.stack)
+  }
+  let matched = false
+  for (const path of paths) {
+    try {
+      const graph = requireFromFixture(path) as Record<string, unknown>
+      const trusted = graph["isTrustedSyntheticFixture"]
+      if (typeof trusted !== "function") continue
+      if ((trusted as (value: unknown) => boolean)(result) !== true) continue
+      matched = true
+      const specOf = graph["syntheticFixtureSpec"]
+      if (typeof specOf === "function") {
+        const privateSpec = (specOf as (value: unknown) => unknown)(result)
+        if (privateSpec !== undefined) return { trusted: true, privateSpec }
+      }
+    } catch {
+      // Another stack file is not a matching contract graph.
+    }
+  }
+  return matched ? { trusted: true } : { trusted: false }
+}
+
+function factoryProblems(factory: TavilyFactory, result: SyntheticProviderFixture, expected: Record<string, unknown>): string[] {
+  const verified = verifyWithMatchingGraph(factory, result)
+  if (!verified.trusted) return ["the factory returned an untrusted value"]
   const problems: string[] = []
   const compare = (label: string, actual: unknown, wanted: unknown): void => {
     if (canonicalJson(actual) !== canonicalJson(wanted)) problems.push(label)
@@ -671,6 +721,25 @@ function factoryProblems(result: SyntheticProviderFixture, expected: Record<stri
   if (Object.hasOwn(held, "options")) compare("options", held["options"], expected["options"] ?? {})
   if (Object.hasOwn(held, "mcpStatus")) compare("mcpStatus", held["mcpStatus"], expected["mcpStatus"] ?? {})
   compare("uncertain", result.uncertain, expected["uncertain"])
+  if (verified.privateSpec !== undefined) {
+    if (!isRecord(verified.privateSpec)) {
+      problems.push("private fixture spec")
+    } else {
+      const privateSpec = verified.privateSpec
+      compare("private plugin", privateSpec["plugin"], expected["plugin"])
+      compare("private accounts", privateSpec["accounts"], expected["accounts"])
+      compare("private state", privateSpec["state"], expected["state"])
+      compare("private inputs", privateSpec["inputs"], expected["inputs"])
+      compare("private expectedEffects", privateSpec["expectedEffects"], expected["expectedEffects"])
+      const privateMcp = isRecord(privateSpec["mcp"]) ? privateSpec["mcp"] : undefined
+      compare("private mcp tools", privateMcp?.["tools"], MCP_TOOLS)
+      if (privateMcp?.["call"] !== callTavilyMcp) problems.push("private mcp call callback")
+      if (privateSpec["answerAsk"] !== tavilyAnswerAsk) problems.push("private answerAsk callback")
+      if (Object.hasOwn(privateSpec, "options")) compare("private options", privateSpec["options"], expected["options"] ?? {})
+      if (Object.hasOwn(privateSpec, "mcpStatus")) compare("private mcpStatus", privateSpec["mcpStatus"], expected["mcpStatus"] ?? {})
+      compare("private uncertain", privateSpec["uncertain"], expected["uncertain"])
+    }
+  }
   return problems
 }
 
@@ -721,7 +790,7 @@ export function createFixture(factoryOrOptions: TavilyFactory | TavilyFixtureOpt
     ...(spec.uncertain === undefined ? {} : { uncertain: { method: spec.uncertain.method } }),
   })
   const result = factory(spec)
-  const problems = factoryProblems(result, expected as Record<string, unknown>)
+  const problems = factoryProblems(factory, result, expected as Record<string, unknown>)
   if (problems.length > 0) {
     invalidFixture(`the injected factory returned a fixture that does not match the immutable pre-factory Tavily expectation (${problems.join(", ")})`)
   }
