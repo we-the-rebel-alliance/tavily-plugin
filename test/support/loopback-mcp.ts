@@ -8,6 +8,7 @@ interface LoopbackMcp {
   readonly requests: () => number
   readonly methods: () => Readonly<Record<string, number>>
   readonly toolCalls: () => Readonly<Record<string, number>>
+  readonly toolCallRecords: () => readonly { readonly name: string; readonly arguments: unknown }[]
   close(): Promise<void>
 }
 
@@ -15,6 +16,11 @@ interface JsonRpcMessage {
   readonly id?: string | number | null
   readonly method?: string
   readonly params?: Record<string, unknown>
+}
+
+interface LoopbackMcpOptions {
+  readonly tools?: readonly string[]
+  readonly call?: (name: string, args: Readonly<Record<string, unknown>>) => unknown | Promise<unknown>
 }
 
 /** The synthetic tools the loopback server advertises: the five reviewed tools plus one newly advertised unknown tool. */
@@ -27,8 +33,8 @@ const TOOLS = [
   "tavily_new_tool",
 ] as const
 
-function toolList() {
-  return TOOLS.map((name) => ({
+function toolList(names: readonly string[]) {
+  return names.map((name) => ({
     name,
     description: `Synthetic loopback ${name}.`,
     inputSchema: {
@@ -43,10 +49,12 @@ function toolList() {
 }
 
 /** Start one counted loopback MCP server on 127.0.0.1 with an ephemeral port. */
-export async function startLoopbackMcp(): Promise<LoopbackMcp> {
+export async function startLoopbackMcp(options: LoopbackMcpOptions = {}): Promise<LoopbackMcp> {
   let requests = 0
   const methods: Record<string, number> = {}
   const toolCalls: Record<string, number> = {}
+  const callRecords: { readonly name: string; readonly arguments: unknown }[] = []
+  const tools = options.tools ?? TOOLS
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     requests += 1
     if (req.method !== "POST") {
@@ -58,6 +66,12 @@ export async function startLoopbackMcp(): Promise<LoopbackMcp> {
       body += String(chunk)
     })
     req.on("end", () => {
+      void handle().catch(() => {
+        res.writeHead(500).end()
+      })
+    })
+
+    async function handle(): Promise<void> {
       const send = (status: number, payload?: unknown) => {
         res.writeHead(status, payload === undefined ? {} : { "content-type": "application/json" })
         res.end(payload === undefined ? "" : JSON.stringify(payload))
@@ -88,13 +102,25 @@ export async function startLoopbackMcp(): Promise<LoopbackMcp> {
             serverInfo: { name: "synthetic-loopback-mcp", version: "0.0.0" },
           })
         } else if (method === "tools/list") {
-          reply({ tools: toolList() })
+          reply({ tools: toolList(tools) })
         } else if (method === "tools/call") {
           const name = typeof message.params?.["name"] === "string" ? message.params["name"] : ""
-          const args = message.params?.["arguments"] ?? {}
+          const params = message.params ?? {}
+          const args = Object.hasOwn(params, "arguments") ? params["arguments"] : {}
           toolCalls[name] = (toolCalls[name] ?? 0) + 1
+          callRecords.push({ name, arguments: structuredClone(args) })
+          let output: unknown
+          try {
+            output =
+              options.call === undefined
+                ? { synthetic: name, arguments: args }
+                : await options.call(name, args as Readonly<Record<string, unknown>>)
+          } catch (error) {
+            fail(-32000, error instanceof Error ? error.message : String(error))
+            continue
+          }
           reply({
-            content: [{ type: "text", text: JSON.stringify({ synthetic: name, arguments: args }) }],
+            content: [{ type: "text", text: JSON.stringify(output) }],
           })
         } else if (method === "ping") {
           reply({})
@@ -107,7 +133,7 @@ export async function startLoopbackMcp(): Promise<LoopbackMcp> {
         return
       }
       send(200, Array.isArray(parsed) ? replies : replies[0])
-    })
+    }
   })
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject)
@@ -119,6 +145,7 @@ export async function startLoopbackMcp(): Promise<LoopbackMcp> {
     requests: () => requests,
     methods: () => ({ ...methods }),
     toolCalls: () => ({ ...toolCalls }),
+    toolCallRecords: () => callRecords.map((record) => ({ name: record.name, arguments: structuredClone(record.arguments) })),
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     },
